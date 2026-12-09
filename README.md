@@ -4,11 +4,11 @@
 
 **为 OPPO 机型 ColorOS 15+ 补全原厂流体云、堆叠后台、桌面卡片与灵感主题的一体化 KernelSU 模块**
 
-[![Release](https://img.shields.io/github/v/release/Adrian-Xie/ColorOS-NativeSuite-2.3?label=Release&color=blue)](https://github.com/Adrian-Xie/ColorOS-NativeSuite-2.3/releases)
+[![Release](https://img.shields.io/github/v/release/Adrian-Xie/ColorOS-NativeSuite?label=Release&color=blue)](https://github.com/Adrian-Xie/ColorOS-NativeSuite/releases)
 [![ColorOS](https://img.shields.io/badge/ColorOS-15%2B-2ea44f)](#适用范围与前提条件)
 [![Root](https://img.shields.io/badge/Root-KernelSU%20%2F%20KSU%20Next-orange)](#适用范围与前提条件)
 [![LSPosed](https://img.shields.io/badge/LSPosed-自备框架-informational)](#快速安装)
-[![Downloads](https://img.shields.io/github/downloads/Adrian-Xie/ColorOS-NativeSuite-2.3/total?label=Downloads)](https://github.com/Adrian-Xie/ColorOS-NativeSuite-2.3/releases)
+[![Downloads](https://img.shields.io/github/downloads/Adrian-Xie/ColorOS-NativeSuite/total?label=Downloads)](https://github.com/Adrian-Xie/ColorOS-NativeSuite/releases)
 
 [核心特性](#核心特性) · [更新内容](#更新内容) · [适用范围](#适用范围与前提条件) · [快速安装](#快速安装) · [常见问题](#常见问题与排障) · [源码与构建](#源码结构与构建)
 
@@ -65,7 +65,7 @@ v2.4 主要围绕 **“更稳、更少冲突、更好兼容新系统”** 做了
 1. **提前准备好框架**
    在手机上安装并启用兼容当前系统的 Zygisk 与 LSPosed 框架，并先重启一次确保其处于激活状态。
 2. **下载正确的刷机包**
-   前往 [Releases 发布页](https://github.com/Adrian-Xie/ColorOS-NativeSuite-2.3/releases) 下载 `ColorOS_NativeSuite_2.4.zip`（页面底部的 `Source code` 是源码，不能直接刷入）。
+   前往 [Releases 发布页](https://github.com/Adrian-Xie/ColorOS-NativeSuite/releases) 下载 `ColorOS_NativeSuite_2.4.zip`（页面底部的 `Source code` 是源码，不能直接刷入）。
 3. **刷入并重启**
    在 KernelSU / KernelSU Next 中刷入整合 ZIP（**切勿与其他同类补全包或扩展包同时启用**），刷完后手动重启手机。
 4. **手动勾选桌面修复作用域**

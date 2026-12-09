@@ -2,8 +2,8 @@
 
 补全内容：原厂流体云开关与配套组件、堆叠后台、桌面卡片、部分原厂灵感主题资源及桌面堆叠稳定修复。
 
-GitHub 仓库：https://github.com/Adrian-Xie/ColorOS-NativeSuite-2.3
-下载地址：https://github.com/Adrian-Xie/ColorOS-NativeSuite-2.3/releases
+GitHub 仓库：https://github.com/Adrian-Xie/ColorOS-NativeSuite
+下载地址：https://github.com/Adrian-Xie/ColorOS-NativeSuite/releases
 
 更新内容：
 1. 不再捆绑旧版 Zygisk / LSPosed，也不再自动写 LSPosed 数据库，避免与新系统或其他框架分支冲突（安装前请先装好并启用自己的 LSPosed，否则会终止安装；装完后在 LSPosed 手动勾选系统桌面 com.android.launcher 重启即可）。
