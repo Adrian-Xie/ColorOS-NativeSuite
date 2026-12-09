@@ -5,11 +5,12 @@
 **为 OPPO 机型 ColorOS 15+ 补全原厂流体云、堆叠后台、桌面卡片与灵感主题的一体化 KernelSU 模块**
 
 [![Release](https://img.shields.io/github/v/release/Adrian-Xie/ColorOS-NativeSuite?label=Release&color=blue)](https://github.com/Adrian-Xie/ColorOS-NativeSuite/releases)
+[![Stars](https://img.shields.io/github/stars/Adrian-Xie/ColorOS-NativeSuite?label=Stars&color=yellow)](https://github.com/Adrian-Xie/ColorOS-NativeSuite/stargazers)
+[![Downloads](https://img.shields.io/github/downloads/Adrian-Xie/ColorOS-NativeSuite/total?label=Downloads)](https://github.com/Adrian-Xie/ColorOS-NativeSuite/releases)
 [![ColorOS](https://img.shields.io/badge/ColorOS-15%2B-2ea44f)](#适用范围与前提条件)
 [![Root](https://img.shields.io/badge/Root-KernelSU%20%2F%20KSU%20Next-orange)](#适用范围与前提条件)
 [![LSPosed](https://img.shields.io/badge/LSPosed-%E8%87%AA%E5%A4%87%E6%A1%86%E6%9E%B6-informational)](#快速安装)
 [![酷安](https://img.shields.io/badge/%E9%85%B7%E5%AE%89-%E4%B8%AA%E4%BA%BA%E4%B8%BB%E9%A1%B5-11ab60)](http://www.coolapk.com/u/4292052)
-[![Downloads](https://img.shields.io/github/downloads/Adrian-Xie/ColorOS-NativeSuite/total?label=Downloads)](https://github.com/Adrian-Xie/ColorOS-NativeSuite/releases)
 
 [实机效果](#实机效果预览) · [核心特性](#核心特性) · [适用范围](#适用范围与前提条件) · [快速安装](#快速安装) · [常见问题](#常见问题与排障) · [源码与构建](#源码结构与构建)
 
@@ -136,6 +137,11 @@
 ```
 
 仓库仅包含自写脚本、源码、来源与哈希清单，不含 OEM 二进制文件、SDK 或签名私钥。如需自行重建，请参阅 [构建说明](docs/BUILDING.md) 与 [第三方来源](THIRD_PARTY_NOTICES.md)。
+
+---
+
+> [!TIP]
+> 如果这个模块帮你的手机恢复了原生体验，欢迎点击页面右上角给本仓库点一颗 **Star ⭐** 支持一下！
 
 ---
 
