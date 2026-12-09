@@ -15,7 +15,7 @@ GitHub 仓库：https://github.com/Adrian-Xie/ColorOS-NativeSuite
 
 适用与注意事项：
 - 面向 ColorOS 15 及以上（15 / 16 均有用户反馈可用），不设固定机型与版本上限。
-- 持久 Root（KernelSU / KernelSU Next）刷入直接正常重启；临时 Root 用户在管理器点一下本模块「操作 / Action」按钮自动挂载，随后软重启，回来再点一次 Action 自动验收。
+- 永久 Root（KernelSU / KernelSU Next）刷入直接正常重启；临时 Root 用户在管理器点一下本模块「操作 / Action」按钮自动挂载，随后软重启，回来再点一次 Action 自动验收。
 - 无外部元模块依赖，不要与其他同类补全包或扩展包同时启用。
 - 采用挂载生效，不写入只读系统分区，停用并重启即可回退。
 - 外卖、打车等流体云场景依赖应用接入、账号、权限与原厂云端，不保证全部场景可用。
