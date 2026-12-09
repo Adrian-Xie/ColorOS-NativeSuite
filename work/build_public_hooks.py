@@ -31,6 +31,9 @@ def build(name,filename):
         r=subprocess.run([str(x) for x in args],capture_output=True,timeout=90)
         logs.append({'tool':Path(args[0]).name,'returncode':r.returncode,'output':(r.stdout+r.stderr).decode('utf-8',errors='replace')})
         if r.returncode:raise RuntimeError(logs[-1])
+    xposed_init=src/'assets/xposed_init'
+    if xposed_init.is_file() and b'\r' in xposed_init.read_bytes():
+        raise RuntimeError(f'CRLF detected in {xposed_init}; convert to LF before building.')
     run(bt/'aapt2.exe','compile','--dir',src/'res','-o',folder/'resources.zip')
     run(bt/'aapt2.exe','link','-o',folder/'resources.apk','-I',android,'--manifest',src/'AndroidManifest.xml','-A',src/'assets',folder/'resources.zip')
     run(javac,'-encoding','UTF-8','-source','8','-target','8','-classpath',str(android)+';'+str(api),'-d',folder/'classes',*sorted((src/'src').rglob('*.java')))

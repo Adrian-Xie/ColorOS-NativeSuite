@@ -1,6 +1,6 @@
 id=plt120_selective_features
 name=ColorOS 原生功能整合补全（正式版）
-version=2.3
-versionCode=20300
+version=2.4
+versionCode=20400
 author=Local customization; OEM APKs from user-supplied extension
-description=原厂流体云配套、小布普通模式及建议卡片容器、堆叠与桌面卡片、主题资源和堆叠修复。一包安装，无固定机型/固件限制，无元模块依赖。云端AI及订单场景仍需原厂支持。
+description=原厂流体云配套、堆叠后台、桌面卡片、主题资源与堆叠稳定修复。面向 ColorOS 15+，无固定机型/版本上限，无元模块依赖。不再内置 Zygisk/LSPosed，需自备兼容框架并手动在 LSPosed 勾选系统桌面。

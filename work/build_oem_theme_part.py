@@ -12,12 +12,16 @@ THEME_TARGET=/my_product/decouping_wallpaper/inspiration_theme_resource/inspirat
 prepare_themes() {
  [ -f "$THEME_TARGET/inspiration_theme_templates.json" ] || { echo 'SKIPPED: native template directory not found.'; return 2; }
  while read -r HASH REL; do
+  [ -n "$HASH" ] || continue
   SUM=$(sha256sum "$MODDIR/$REL")
   [ "${SUM%% *}" = "$HASH" ] || { echo "SKIPPED: resource integrity failed: $REL"; return 2; }
  done < "$MODDIR/payloads.sha256"
  [ -s "$MODDIR/wallpapers-apk.txt" ] || return 2
  IFS= read -r APK < "$MODDIR/wallpapers-apk.txt"
- case "$APK" in /product/*/Wallpapers/*.apk|/system/*/Wallpapers/*.apk|/my_product/*/Wallpapers/*.apk|/system_ext/*/Wallpapers/*.apk|/data/app/*.apk) ;; *) echo 'SKIPPED: unexpected native APK path.'; return 2 ;; esac
+ case "$APK" in
+  /product/*/*Wallpaper*/*.apk|/system/*/*Wallpaper*/*.apk|/my_product/*/*Wallpaper*/*.apk|/my_stock/*/*Wallpaper*/*.apk|/system_ext/*/*Wallpaper*/*.apk|/data/app/*.apk) ;;
+  *) echo "SKIPPED: unexpected native APK path: $APK"; return 2 ;;
+ esac
  [ -f "$APK" ] || { echo 'SKIPPED: native APK moved after update; reinstall the suite to recheck.'; return 2; }
  CLASSPATH="$MODDIR/theme-helper.dex" app_process /system/bin ThemeSetup "$THEME_TARGET" "$MODDIR/payload" "$MODDIR/generated" "$APK" || return 2
  chown -R 0:0 "$MODDIR/generated" && chmod -R u=rwX,go=rX "$MODDIR/generated" && chcon -R u:object_r:system_file:s0 "$MODDIR/generated" || return 2
@@ -25,19 +29,33 @@ prepare_themes() {
 ''')
 write('customize.sh',r'''#!/system/bin/sh
 MODDIR=$MODPATH
-APK=$(pm path com.oplus.wallpapers 2>/dev/null)
+APK=$(pm path com.oplus.wallpapers 2>/dev/null || true)
 APK=${APK#package:}
-case "$APK" in *'
-'*|'') ui_print 'OEM template resources skipped: native wallpaper/theme editor not resolved.'; : > "$MODDIR/disable"; exit 0 ;; esac
+case "$APK" in
+  '')
+    ui_print 'OEM template resources skipped: native wallpaper/theme editor not resolved.'
+    echo 'SKIPPED: native wallpaper/theme editor not resolved.' > "$MODDIR/status.txt"
+    : > "$MODDIR/disable"; exit 0 ;;
+  *'
+'*)
+    ui_print 'OEM template resources skipped: split APK wallpaper editor is not supported.'
+    echo 'SKIPPED: split APK wallpaper editor is not supported.' > "$MODDIR/status.txt"
+    : > "$MODDIR/disable"; exit 0 ;;
+esac
 printf '%s\n' "$APK" > "$MODDIR/wallpapers-apk.txt"
 . "$MODDIR/common.sh"
 for PKG in com.oplus.keyguard.clock.base com.oplus.keyguard.clock.magazine com.oplus.keyguard.clock.gallery com.oplus.keyguard.clock.graffiti; do
- pm path "$PKG" >/dev/null 2>&1 || { ui_print "OEM theme resources skipped: missing native clock $PKG"; : > "$MODDIR/disable"; exit 0; }
+ pm path "$PKG" >/dev/null 2>&1 || {
+  ui_print "OEM theme resources skipped: missing native clock $PKG"
+  printf 'SKIPPED: missing native clock %s\n' "$PKG" > "$MODDIR/status.txt"
+  : > "$MODDIR/disable"; exit 0
+ }
 done
 if prepare_themes > "$MODDIR/prepare-log.txt" 2>&1; then
  ui_print 'Additional OEM inspiration template resources prepared for native editor.'
 else
  ui_print 'OEM template resources incompatible; see parts/themes/prepare-log.txt. Other suite features remain available.'
+ cp "$MODDIR/prepare-log.txt" "$MODDIR/status.txt" 2>/dev/null || echo 'SKIPPED: OEM template resources incompatible.' > "$MODDIR/status.txt"
  : > "$MODDIR/disable"
 fi
 ''')
@@ -69,7 +87,9 @@ fi
 ''')
 write('action.sh',r'''#!/system/bin/sh
 MODDIR=${0%/*}
-cat "$MODDIR/status.txt"
+[ ! -f "$MODDIR/disable" ] || echo 'FLAG: disabled (remove parts/themes/disable and pending_boot after fixing the cause)'
+[ ! -f "$MODDIR/pending_boot" ] || echo 'FLAG: pending_boot'
+[ -f "$MODDIR/status.txt" ] && cat "$MODDIR/status.txt" || echo 'No status recorded yet.'
 ''')
 files=[f for f in DEST.rglob('*') if f.is_file() and (f.is_relative_to(DEST/'payload') or f.name=='theme-helper.dex')]
 write('payloads.sha256',''.join(hashlib.sha256(f.read_bytes()).hexdigest()+'  '+f.relative_to(DEST).as_posix()+'\n' for f in sorted(files)))

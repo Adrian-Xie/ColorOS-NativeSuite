@@ -8,13 +8,9 @@
 2. 独立挂载机制参考：
    https://github.com/backslashxx/mountify/tree/standalone-script
    采用 Unlicense；原许可证与改动说明保留于 `work/public_v2/components/MOUNT-LICENSE`、`MOUNT-SOURCE.txt`，最终脚本快照中亦保留。用于限定组件的挂载，非全局挂载器。
-3. Zygisk Next 1.5.3 build 880：
-   https://github.com/Dr-TSNG/ZygiskNext/releases/tag/v1.5.3
-   此源码仓库不包含框架 ZIP，遵循其上游许可与使用要求。
-4. LSPosed Irena 2.0.0 build 7316：
-   https://github.com/re-zero001/LSPosed-Irena/releases/tag/2.0.0
-   框架源码、配置结构和许可见上游仓库。此处只包含本项目配置辅助器及传统 Xposed 接口调用代码，不把第三方框架宣称为自写成果。
-5. 原厂主题资源来源：
+3. Zygisk 与 LSPosed 框架：
+   自 2.4 起，本仓库与发布包均**不再内置或分发** Zygisk / LSPosed 框架 ZIP，也不再包含 LSPosed 数据库配置辅助器；用户需自行从对应官方上游获取兼容框架。本仓库仅包含传统 Xposed 接口调用代码（`work/public_v2/recents_repair/`）。
+4. 原厂主题资源来源：
    https://gitlab.com/rama-firmware-dumps/oneplus/CPH2719
    固定 commit：`38076cbb63f3b0234e27114bf8352d16801612e6`。本仓库仅保存目录元数据、来源与哈希记录，不分发原厂图片或其他主题素材；见 `work/public_v2/themes/payload/source-manifest.json`。
 

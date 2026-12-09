@@ -1,6 +1,6 @@
 id=plt120_selective_features
-name=ColorOS 精简功能补全（自适应）
-version=1.1
-versionCode=11010
-author=Local feature customization
-description=读取本机XML，仅调整流体云、堆叠、桌面卡片、静态灵感主题和小布轻量入口；不限制机型/固件号，不开启全局模糊。UI与云端能力依赖原厂支持。
+name=ColorOS 特性补丁（本机自适应）
+version=2.0
+versionCode=20000
+author=Local customization
+description=读取本机XML，仅调整流体云、堆叠后台、桌面卡片与灵感主题相关特性；不限制机型/固件号，不开启全局模糊。实际效果依赖原厂支持。

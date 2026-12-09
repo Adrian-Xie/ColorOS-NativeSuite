@@ -6,6 +6,7 @@ for D in /data/adb/modules/ColorOSCommonFeatureSupplements /data/adb/modules_upd
   [ ! -d "$D" ] || abort 'Remove the broad original feature module and reboot first.'
 done
 generate_files || abort "${PATCH_ERROR:-Failed to generate local configuration}"
+[ ! -s "$MODDIR/skipped.txt" ] || cat "$MODDIR/skipped.txt"
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 for F in common.sh post-fs-data.sh service.sh action.sh; do set_perm "$MODPATH/$F" 0 0 0755; done
 ui_print 'No model, firmware, ColorOS-version or baseline-hash restriction.'

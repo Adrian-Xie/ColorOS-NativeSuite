@@ -1,11 +1,62 @@
 # Edit only named feature elements. Preserve all other XML, including comments.
 function fail(s) { print s > "/dev/stderr"; failed=1; exit 2 }
-function feature_name(t,    x,q,e) {
-  if (!match(t, /[[:space:]]name[[:space:]]*=[[:space:]]*/)) return ""
-  x=substr(t,RSTART+RLENGTH); q=substr(x,1,1)
-  if(q!="\"" && q!=sprintf("%c",39)) return ""
-  x=substr(x,2); e=index(x,q); if(!e)return ""
-  return substr(x,1,e-1)
+function find_tag_end(s,    i,n,c,q) {
+  n=length(s); q=""
+  for(i=2;i<=n;i++) {
+    c=substr(s,i,1)
+    if(q!="") {
+      if(c==q) q=""
+    } else if(c=="\"" || c==sprintf("%c",39)) {
+      q=c
+    } else if(c==">") {
+      return i
+    }
+  }
+  return 0
+}
+function is_self_closing_tag(t) {
+  return (t ~ /\/[[:space:]]*>$/)
+}
+function is_root_tag(t, r,    prefix,nextc) {
+  prefix="<" r
+  if(substr(t,1,length(prefix))!=prefix) return 0
+  nextc=substr(t,length(prefix)+1,1)
+  return (nextc=="" || nextc==">" || nextc=="/" || nextc ~ /[[:space:]]/)
+}
+function feature_name(t,    i,n,c,kstart,key,q,vstart,val) {
+  n=length(t)
+  i=2
+  while(i<=n && substr(t,i,1) !~ /[[:space:]>\/]/) i++
+  while(i<=n) {
+    while(i<=n && substr(t,i,1) ~ /[[:space:]]/) i++
+    c=substr(t,i,1)
+    if(c=="" || c==">" || c=="/") break
+    kstart=i
+    while(i<=n && substr(t,i,1) !~ /[[:space:]=>\/]/) i++
+    key=substr(t,kstart,i-kstart)
+    while(i<=n && substr(t,i,1) ~ /[[:space:]]/) i++
+    if(substr(t,i,1)!="=") continue
+    i++
+    while(i<=n && substr(t,i,1) ~ /[[:space:]]/) i++
+    q=substr(t,i,1)
+    if(q!="\"" && q!=sprintf("%c",39)) return ""
+    i++; vstart=i
+    while(i<=n && substr(t,i,1)!=q) i++
+    if(i>n) return ""
+    val=substr(t,vstart,i-vstart)
+    i++
+    if(key=="name") return val
+  }
+  return ""
+}
+function build_additions(    i,out) {
+  out=""
+  for(i=1;i<=nadd;i++) {
+    if(!seen[add[i]]) {
+      out=out "\t<" element " name=\"" add[i] "\"" (argument[add[i]]?" args=\"" argument[add[i]] "\"":"") "/>\n"
+    }
+  }
+  return out
 }
 BEGIN {
   if(kind=="app") {
@@ -39,28 +90,43 @@ END {
       e=index(rest,"]]>"); if(!e)fail("Unterminated CDATA")
       e+=2
     } else {
-      e=index(rest,">"); if(!e)fail("Unterminated XML tag")
+      e=find_tag_end(rest); if(!e)fail("Unterminated XML tag")
     }
     tag=substr(rest,1,e); rest=substr(rest,e+1)
-    if(tag ~ ("^<" root "[[:space:]>]"))opened++
+    if(is_root_tag(tag, root)) {
+      if(is_self_closing_tag(tag)) {
+        opened++; closed++
+        if(primary==1) {
+          open_tag=tag
+          sub(/[[:space:]]*\/[[:space:]]*>$/, ">", open_tag)
+          result=result open_tag "\n" build_additions() "</" root ">"
+          continue
+        }
+        result=result tag
+        continue
+      }
+      opened++
+    }
     if(tag ~ ("^</" root "[[:space:]]*>$")) {
       closed++
-      if(primary==1)for(i=1;i<=nadd;i++)if(!seen[add[i]])
-        result=result "\t<" element " name=\"" add[i] "\"" (argument[add[i]]?" args=\"" argument[add[i]] "\"":"") "/>\n"
+      if(primary==1) result=result build_additions()
     }
     if(tag ~ ("^<" element "[[:space:]]")) {
       name=feature_name(tag)
-      if(name in remove){if(tag!~/\/[[:space:]]*>$/)fail("Nonempty target feature");continue}
+      if(name in remove) {
+        if(!is_self_closing_tag(tag)) fail("Nonempty target feature: " name)
+        continue
+      }
       replace=0
-      if(primary==1)for(i=1;i<=nadd;i++)if(name==add[i])replace=1
+      if(primary==1) for(i=1;i<=nadd;i++) if(name==add[i]) replace=1
       if(replace) {
-        if(tag!~/\/[[:space:]]*>$/)fail("Nonempty target feature")
-        if(seen[name]++)continue
+        if(!is_self_closing_tag(tag)) fail("Nonempty target feature: " name)
+        if(seen[name]++) continue
         tag="<" element " name=\"" name "\"" (argument[name]?" args=\"" argument[name] "\"":"") "/>"
       }
     }
     result=result tag
   }
-  if(opened!=1||closed!=1)fail("Unexpected feature XML root")
+  if(opened!=1||closed!=1) fail("Unexpected feature XML root")
   printf "%s",result
 }

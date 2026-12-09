@@ -9,13 +9,28 @@ fail() { printf 'DISABLED: %s\n' "$1" >> "$MODDIR/status.txt"; : > "$MODDIR/disa
 validate_payloads || fail 'Payload integrity failed.'
 : > "$MODDIR/pending_boot"
 STAGE=/mnt/vendor/coloros_components_local
-[ ! -e "$STAGE" ] || fail 'Mount staging directory already exists.'
-mkdir -p "$STAGE" || fail 'Cannot create staging directory.'
-mount -t tmpfs -o mode=0755 tmpfs "$STAGE" || fail 'Cannot mount staging tmpfs.'
-cleanup() { umount -l "$STAGE" 2>/dev/null; }
+CREATED_STAGE=0
+cleanup() {
+  umount -l "$STAGE" 2>/dev/null || true
+  if [ "$CREATED_STAGE" = 1 ]; then
+    rmdir "$STAGE" 2>/dev/null || true
+  fi
+}
+if [ -L "$STAGE" ]; then
+  fail 'Mount staging path is a symlink.'
+elif [ -e "$STAGE" ]; then
+  [ -d "$STAGE" ] || fail 'Mount staging path is not a directory.'
+  ! grep -q " $STAGE " /proc/mounts 2>/dev/null || fail 'Mount staging directory is already mounted.'
+  [ -z "$(ls -A "$STAGE" 2>/dev/null)" ] || fail 'Mount staging directory is not empty.'
+else
+  mkdir -p "$STAGE" || fail 'Cannot create staging directory.'
+  CREATED_STAGE=1
+fi
+mount -t tmpfs -o mode=0755 tmpfs "$STAGE" || { cleanup; fail 'Cannot mount staging tmpfs.'; }
 mkdir -p "$STAGE/app" || { cleanup; fail 'Cannot create app staging.'; }
 chcon u:object_r:system_file:s0 "$STAGE" "$STAGE/app" || { cleanup; fail 'Cannot label staging.'; }
 while read -r PKG VER HASH REL EXTRA; do
+  [ -n "$PKG" ] || continue
   SOURCE="$MODDIR/system/product/app/$PKG"
   [ -d "$SOURCE" ] || SOURCE="$MODDIR/product/app/$PKG"
   cp -R "$SOURCE" "$STAGE/app/$PKG" || { cleanup; fail "Cannot stage $PKG"; }
