@@ -46,7 +46,7 @@ python work/build_theme_helper.py
 python work/build_suite.py
 ```
 
-输出位于 `outputs/integrated/ColorOS_NativeSuite_2.4.zip`。脚本会从全新空暂存目录按白名单组装，强制检查运行时文本文件不含 CRLF（`\r`）、绝不包含旧框架或自动配置残留，并生成完整 payload 哈希与 ZIP CRC 校验。仅同步源码仓文本快照可运行 `python work/build_suite.py --sync-snapshot`。
+输出位于 `outputs/integrated/ColorOS_NativeSuite_3.0.zip`。脚本会从全新空暂存目录按白名单组装，强制检查运行时文本文件不含 CRLF（`\r`）、绝不包含旧框架或自动配置残留，并生成完整 payload 哈希与 ZIP CRC 校验。仅同步源码仓文本快照可运行 `python work/build_suite.py --sync-snapshot`。
 
 ## 快照与验证边界
 

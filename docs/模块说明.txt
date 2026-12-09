@@ -1,9 +1,11 @@
-ColorOS NativeSuite 2.4 正式版
-安装文件：ColorOS_NativeSuite_2.4.zip
+ColorOS NativeSuite 3.0 正式版
+安装文件：ColorOS_NativeSuite_3.0.zip
 功能：原厂流体云配套、堆叠后台、桌面卡片、部分原厂灵感主题资源及桌面堆叠稳定修复。
 适用：面向 ColorOS 15+（15 / 16 均有反馈可用），无固定机型与版本上限；不满足 4KB 页等组件条件时自动跳过组件并保留其余功能。
-重要变更：本版本不再内置 Zygisk / LSPosed，也不再自动改写 LSPosed 数据库；未检测到已启用的 LSPosed 会直接终止安装。
-使用方式：先自备并启用兼容的 Zygisk + LSPosed，用 KernelSU / KernelSU Next 刷入本包并重启；随后在 LSPosed 管理器中手动启用“ColorOS 堆叠稳定修复”，作用域仅勾选系统桌面 com.android.launcher 再重启即可。
-Root 边界：仅支持 KernelSU / KernelSU Next 开机挂载，不支持开机后提权型临时 Root + 软重启。
+V3 重磅升级：同包支持临时 Root + 软重启免终端使用——在管理器点击本模块「操作 / Action」按钮即可自动切入 PID 1 全局命名空间完成热挂载，软重启后再点 Action 自动验收（冷重启自动还原，不写只读分区）。
+框架要求：本版本不再内置 Zygisk / LSPosed，也不再自动改写 LSPosed 数据库；未检测到已启用的 LSPosed 会直接终止安装。
+使用方式：
+- 持久 Root（KernelSU / KernelSU Next）：先自备并启用 Zygisk + LSPosed，刷入本包并重启；在 LSPosed 手动启用“ColorOS 堆叠稳定修复”并仅勾选 com.android.launcher 再重启。
+- 临时 Root + 软重启：刷入后点管理器中本模块的「操作 / Action」按钮自动挂载（首次若未显示按钮先软重启一次就位），看到提示后再软重启，回来再点 Action 自动验收。
 特性说明：无外部元模块依赖，按本机 XML 增量修改，不永久写入只读系统分区；停用并重启可回退，卸载会尝试移除修复 APK（如残留请手动卸载），用户框架保留。
-外卖/打车等流体云场景、账号与权限由原厂服务决定，不保证全部场景可用。项目不承诺后续维护，不接受 Bug 反馈。
+外卖/打车等流体云场景、账号与权限由原厂服务决定，不保证全部场景可用。

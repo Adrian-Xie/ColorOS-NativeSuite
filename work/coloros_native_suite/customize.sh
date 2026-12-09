@@ -1,7 +1,7 @@
 #!/system/bin/sh
 [ "${BOOTMODE:-}" = true ] || abort 'Install from the running root manager.'
 SUITE_DIR=$MODPATH
-ui_print 'ColorOS native suite: OEM APKs + device-local configuration + native-view repair Hook.'
+ui_print 'ColorOS native suite V3: OEM APKs + device-local configuration + native-view repair Hook.'
 ui_print 'Bundled Zygisk/LSPosed frameworks and DB auto-setup are removed.'
 ui_print 'The rejected volume resize and control-panel Hook are removed. Control-center secondary panels remain unimplemented.'
 while read -r HASH REL; do
@@ -69,7 +69,7 @@ fi
 ) || abort 'OEM template preparation failed.'
 # Keep root-manager-owned files/scripts and mount implementation clean.
 set_perm_recursive "$SUITE_DIR" 0 0 0755 0644
-for F in customize.sh post-fs-data.sh service.sh action.sh uninstall.sh; do set_perm "$SUITE_DIR/$F" 0 0 0755; done
+for F in customize.sh post-fs-data.sh service.sh action.sh uninstall.sh soft-reboot-apply.sh; do set_perm "$SUITE_DIR/$F" 0 0 0755; done
 for P in features components themes; do
  for F in common.sh post-fs-data.sh service.sh action.sh; do set_perm "$SUITE_DIR/parts/$P/$F" 0 0 0755; done
 done
@@ -120,6 +120,8 @@ if [ ! -f "$SUITE_DIR/parts/components/disable" ] && [ -s "$SUITE_DIR/parts/comp
   fi
  done
 fi
-ui_print 'Installation complete. Reboot manually to apply.'
+ui_print 'Installation complete.'
+ui_print '- Persistent Root (KSU / KSU Next): reboot normally to apply.'
+ui_print '- Temp Root + soft reboot: tap the module Action button to auto-mount (no terminal needed), then soft reboot and tap Action again to verify.'
 ui_print 'Enable "ColorOS 堆叠稳定修复" in your LSPosed Manager with scope ONLY set to com.android.launcher, then reboot.'
 ui_print 'OEM account login, permissions, weather city and real-order cloud eligibility still require the owner.'
