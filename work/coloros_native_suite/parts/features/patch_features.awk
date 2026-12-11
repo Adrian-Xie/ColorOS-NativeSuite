@@ -69,10 +69,14 @@ BEGIN {
     remove["com.oplus.wallpapers.LIGHT_WEIGHT_OS_FUNC"]=1
     remove["speechassist.cui.device.light.low"]=1
     remove["speechassist.cui.device.light"]=1
+    remove["oplus.software.launcher_assistantscreen.disable_seedling_card"]=1
+    remove["oplus.software.launcher_assistantscreen.disable_seedling_container"]=1
+    remove["com.oplus.assistantscreen.advice_disable"]=1
   } else if(kind=="oplus") {
     root="oplus-config"; element="oplus-feature"
     add[1]="oplus.software.support_fluid_entry"
     add[2]="oplus.software.fluid_replace_ntf"; nadd=2
+    remove["oplus.software.support_lite_livealert"]=1
   } else fail("Unknown feature kind")
 }
 { document=document $0 "\n" }

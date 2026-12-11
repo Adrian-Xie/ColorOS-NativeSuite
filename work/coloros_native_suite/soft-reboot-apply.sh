@@ -9,9 +9,9 @@ for ARG in "$@"; do
     --soft-reboot) DO_SOFT_REBOOT=1 ;;
     -h|--help)
       echo 'Usage: sh soft-reboot-apply.sh [--soft-reboot | --verify]'
-      echo '  (default)      Mount features/components/themes in PID 1 mount namespace and enable Hook gate.'
+      echo '  (default)      Mount features/components/themes in PID 1 mount namespace and enable Hook gates.'
       echo '  --soft-reboot  Same as default, then run "setprop ctl.restart zygote" if features succeeded.'
-      echo '  --verify       Verify active mounts, Hook gate and PackageManager component registration.'
+      echo '  --verify       Verify active mounts, Hook gates and PackageManager component registration.'
       exit 0 ;;
     *)
       echo "ERROR: unknown argument: $ARG"
@@ -39,14 +39,39 @@ if [ -z "$RESETPROP_BIN" ]; then
   [ -n "$RP_CMD" ] && [ -x "$RP_CMD" ] && RESETPROP_BIN=$RP_CMD
 fi
 
-set_gate() {
-  VAL=$1
+set_prop_checked() {
+  KEY=$1
+  VAL=$2
   if [ -n "$RESETPROP_BIN" ]; then
-    "$RESETPROP_BIN" -n sys.coloros_native_suite "$VAL" >/dev/null 2>&1 || return 1
+    "$RESETPROP_BIN" -n "$KEY" "$VAL" >/dev/null 2>&1 || return 1
   else
-    setprop sys.coloros_native_suite "$VAL" >/dev/null 2>&1 || return 1
+    setprop "$KEY" "$VAL" >/dev/null 2>&1 || return 1
   fi
-  [ "$(getprop sys.coloros_native_suite 2>/dev/null)" = "$VAL" ]
+  [ "$(getprop "$KEY" 2>/dev/null)" = "$VAL" ]
+}
+
+set_gates() {
+  VAL=$1
+  if [ "$VAL" = 1 ]; then
+    if ! set_prop_checked sys.coloros_fluid_fix 1; then
+      set_prop_checked sys.coloros_native_suite 0 || true
+      set_prop_checked sys.coloros_fluid_fix 0 || true
+      echo "[gates] FAILED activating sys.coloros_fluid_fix (final suite=$(getprop sys.coloros_native_suite 2>/dev/null || echo ?), fluid=$(getprop sys.coloros_fluid_fix 2>/dev/null || echo ?))"
+      return 1
+    fi
+    if ! set_prop_checked sys.coloros_native_suite 1; then
+      set_prop_checked sys.coloros_native_suite 0 || true
+      set_prop_checked sys.coloros_fluid_fix 0 || true
+      echo "[gates] FAILED activating sys.coloros_native_suite (final suite=$(getprop sys.coloros_native_suite 2>/dev/null || echo ?), fluid=$(getprop sys.coloros_fluid_fix 2>/dev/null || echo ?))"
+      return 1
+    fi
+    return 0
+  else
+    RC=0
+    set_prop_checked sys.coloros_native_suite 0 || RC=1
+    set_prop_checked sys.coloros_fluid_fix 0 || RC=1
+    return "$RC"
+  fi
 }
 
 find_nsenter() {
@@ -115,11 +140,20 @@ run_verify() {
   # 1. features
   if [ -f "$SUITE_DIR/parts/features/disable" ] || [ -f "$SUITE_DIR/parts/features/remove" ]; then
     echo '[features] SKIPPED: disabled/removed'
+  elif [ -f "$SUITE_DIR/parts/features/pending_migrate" ]; then
+    echo '[features] FAILED: pending_migrate still present (upgrade migration not completed)'
+    V_FAIL=1
   elif [ ! -s "$SUITE_DIR/parts/features/files.tsv" ]; then
     echo '[features] FAILED: files.tsv missing or empty'
     V_FAIL=1
   else
     F_OK=1
+    CUR_AWK=$(sha256sum "$SUITE_DIR/parts/features/patch_features.awk" 2>/dev/null || true)
+    SAVED_AWK=$(cat "$SUITE_DIR/parts/features/awk.sha256" 2>/dev/null || true)
+    if [ -z "${CUR_AWK%% *}" ] || [ "${CUR_AWK%% *}" != "$SAVED_AWK" ]; then
+      echo '[features] FAILED: awk.sha256 mismatch (stale XML rules)'
+      F_OK=0
+    fi
     while read -r REL ORIGINAL PATCHED; do
       [ -n "$REL" ] || continue
       SUM=$(sha256sum "/$REL" 2>/dev/null || true)
@@ -129,10 +163,11 @@ run_verify() {
       fi
     done < "$SUITE_DIR/parts/features/files.tsv"
     GATE=$(getprop sys.coloros_native_suite 2>/dev/null || echo 0)
-    if [ "$F_OK" = 1 ] && [ "$GATE" = 1 ]; then
-      echo '[features] OK (XML mounts verified, gate=1)'
+    FLUID_GATE=$(getprop sys.coloros_fluid_fix 2>/dev/null || echo 0)
+    if [ "$F_OK" = 1 ] && [ "$GATE" = 1 ] && [ "$FLUID_GATE" = 1 ]; then
+      echo '[features] OK (XML mounts + awk hash verified, gates=1/1)'
     else
-      echo "[features] FAILED (mounts_ok=$F_OK, gate=$GATE)"
+      echo "[features] FAILED (mounts_ok=$F_OK, suite_gate=$GATE, fluid_gate=$FLUID_GATE)"
       V_FAIL=1
     fi
   fi
@@ -193,12 +228,19 @@ EOF
     ) || V_FAIL=1
   fi
 
-  # 4. Hook APK
+  # 4. Hook APKs
   APK_PATH=$(pm path cn.local.plt120.recentsfix 2>/dev/null || true)
   if [ -n "$APK_PATH" ]; then
-    echo "[Hook] APK installed ($APK_PATH); ensure enabled for com.android.launcher in LSPosed"
+    echo "[Hook] Recents APK installed ($APK_PATH); ensure enabled for com.android.launcher in LSPosed"
   else
     echo '[Hook] FAILED: cn.local.plt120.recentsfix is not installed'
+    V_FAIL=1
+  fi
+  FLUID_APK_PATH=$(pm path cn.local.coloros.fluidcloudfix 2>/dev/null || true)
+  if [ -n "$FLUID_APK_PATH" ]; then
+    echo "[Hook] FluidFix APK installed ($FLUID_APK_PATH); ensure enabled for com.oplus.pantanal.ums + com.oplus.metis in LSPosed"
+  else
+    echo '[Hook] FAILED: cn.local.coloros.fluidcloudfix is not installed'
     V_FAIL=1
   fi
 
@@ -258,17 +300,117 @@ check_target_process_ns "$INIT_NS" || NS_WARN=1
 # 1. features
 FEAT_STATUS=FAILED
 if [ -f "$SUITE_DIR/parts/features/disable" ] || [ -f "$SUITE_DIR/parts/features/remove" ]; then
-  set_gate 0 || true
+  set_gates 0 || true
   FEAT_STATUS=SKIPPED
   echo '[features] SKIPPED: disabled/removed'
 else
   if (
     MODDIR="$SUITE_DIR/parts/features"
     . "$MODDIR/common.sh"
+
+    CUR_AWK_HASH=$(current_awk_hash) || { echo '[features] FAILED: cannot hash patch_features.awk'; exit 1; }
+    SAVED_AWK_HASH=$(cat "$MODDIR/awk.sha256" 2>/dev/null || true)
+    NEED_MIGRATE=0
+    if [ -f "$MODDIR/pending_migrate" ]; then
+      NEED_MIGRATE=1
+    elif [ -s "$MODDIR/files.tsv" ] && [ "$SAVED_AWK_HASH" != "$CUR_AWK_HASH" ]; then
+      NEED_MIGRATE=1
+    fi
+
+    if [ "$NEED_MIGRATE" = 1 ]; then
+      OLD_MANIFEST=
+      OLD_INODES=
+      OLD_GEN_DIR=
+      if [ -f "$MODDIR/pending_migrate" ]; then
+        [ -s "$MODDIR/migrate/files.tsv" ] && OLD_MANIFEST="$MODDIR/migrate/files.tsv"
+        [ -f "$MODDIR/migrate/inodes.tsv" ] && OLD_INODES="$MODDIR/migrate/inodes.tsv"
+      elif [ -s "$MODDIR/files.tsv" ]; then
+        OLD_MANIFEST="$MODDIR/files.tsv"
+        OLD_GEN_DIR="$MODDIR/generated"
+      fi
+      if [ -z "$OLD_MANIFEST" ]; then
+        echo '[features] FAILED: previous active feature mount detected without verifiable migration manifest; please perform a normal reboot first.'
+        exit 1
+      fi
+
+      lookup_old_inode() {
+        WANT_REL=$1
+        if [ -n "$OLD_INODES" ] && [ -r "$OLD_INODES" ]; then
+          while read -r I_REL I_DI; do
+            [ "$I_REL" = "$WANT_REL" ] && { printf '%s' "$I_DI"; return 0; }
+          done < "$OLD_INODES"
+        fi
+        if [ -n "$OLD_GEN_DIR" ] && [ -f "$OLD_GEN_DIR/$WANT_REL" ]; then
+          file_dev_ino "$OLD_GEN_DIR/$WANT_REL" && return 0
+        fi
+        return 1
+      }
+
+      # Pre-check ALL old manifest entries before modifying any mount or gate.
+      UMOUNT_LIST=
+      OLD_COUNT=0
+      while read -r REL ORIGINAL PATCHED; do
+        [ -n "$REL" ] || continue
+        OLD_COUNT=$((OLD_COUNT+1))
+        REAL_MP=$(readlink -f "/$REL" 2>/dev/null || true)
+        [ -n "$REAL_MP" ] || { echo "[features] FAILED: cannot resolve canonical path for /$REL; normal reboot required."; exit 1; }
+        CUR_SUM=$(sha256sum "$REAL_MP" 2>/dev/null || true)
+        CUR_HASH=${CUR_SUM%% *}
+        [ -n "$CUR_HASH" ] || { echo "[features] FAILED: cannot hash $REAL_MP during migration pre-check; normal reboot required."; exit 1; }
+        MP_MATCH=
+        if is_exact_mountpoint "$REAL_MP"; then
+          MP_MATCH="$REAL_MP"
+        elif [ "$REAL_MP" != "/$REL" ] && is_exact_mountpoint "/$REL"; then
+          MP_MATCH="/$REL"
+        fi
+        if [ -n "$MP_MATCH" ]; then
+          if [ "$CUR_HASH" != "$PATCHED" ]; then
+            echo "[features] FAILED: $MP_MATCH is mounted but hash does not match previous PATCHED; refusing to unmount unknown mount. Normal reboot required."
+            exit 1
+          fi
+          EXP_DI=$(lookup_old_inode "$REL" 2>/dev/null || true)
+          ACT_DI=$(file_dev_ino "$MP_MATCH" 2>/dev/null || true)
+          if [ -z "$EXP_DI" ] || [ -z "$ACT_DI" ] || [ "$EXP_DI" != "$ACT_DI" ]; then
+            echo "[features] FAILED: $MP_MATCH mount ownership (dev:inode) could not be verified ($ACT_DI != $EXP_DI); refusing to unmount. Normal reboot required."
+            exit 1
+          fi
+          UMOUNT_LIST="$UMOUNT_LIST $MP_MATCH"
+        else
+          if [ "$CUR_HASH" != "$ORIGINAL" ]; then
+            echo "[features] FAILED: $REAL_MP is not a mountpoint and differs from ORIGINAL baseline; normal reboot required."
+            exit 1
+          fi
+        fi
+      done < "$OLD_MANIFEST"
+      [ "$OLD_COUNT" -gt 0 ] || { echo '[features] FAILED: empty migration manifest; normal reboot required.'; exit 1; }
+
+      set_gates 0 || { echo '[features] FAILED: cannot clear gates before XML migration'; exit 1; }
+      for MP_TARGET in $UMOUNT_LIST; do
+        umount "$MP_TARGET" || { echo "[features] FAILED: umount $MP_TARGET failed during migration; please perform a normal reboot."; exit 1; }
+        if is_exact_mountpoint "$MP_TARGET"; then
+          echo "[features] FAILED: $MP_TARGET is still mounted after umount; please perform a normal reboot."
+          exit 1
+        fi
+      done
+      while read -r REL ORIGINAL PATCHED; do
+        [ -n "$REL" ] || continue
+        REAL_MP=$(readlink -f "/$REL" 2>/dev/null || true)
+        [ -n "$REAL_MP" ] || { echo "[features] FAILED: cannot resolve /$REL after umount; please perform a normal reboot."; exit 1; }
+        CUR_SUM=$(sha256sum "$REAL_MP" 2>/dev/null || true)
+        if [ "${CUR_SUM%% *}" != "$ORIGINAL" ]; then
+          echo "[features] FAILED: $REAL_MP did not revert to ORIGINAL baseline after umount; please perform a normal reboot."
+          exit 1
+        fi
+      done < "$OLD_MANIFEST"
+      rm -rf "$MODDIR/migrate" "$MODDIR/pending_migrate"
+      generate_files || { echo "[features] FAILED: ${PATCH_ERROR:-cannot generate upgraded XML}"; exit 1; }
+    fi
+
     ALREADY_ALL=0
     ALREADY=0
     PARTIAL_SAFE=0
-    if [ -s "$MODDIR/files.tsv" ]; then
+    SAVED_AWK_HASH=$(cat "$MODDIR/awk.sha256" 2>/dev/null || true)
+    if [ -s "$MODDIR/files.tsv" ] && [ "$SAVED_AWK_HASH" = "$CUR_AWK_HASH" ]; then
       ALREADY_ALL=1
       PARTIAL_SAFE=1
       TOTAL_F=0
@@ -290,11 +432,11 @@ else
       [ "$TOTAL_F" -gt 0 ] || { ALREADY_ALL=0; PARTIAL_SAFE=0; }
     fi
     if [ "$ALREADY_ALL" = 1 ]; then
-      if ! set_gate 1; then
-        echo '[features] FAILED: cannot activate sys.coloros_native_suite=1'
+      if ! set_gates 1; then
+        echo '[features] FAILED: cannot activate suite/fluid gates'
         exit 1
       fi
-      echo "[features] OK (mounted=0, already_active=$ALREADY, gate=1)"
+      echo "[features] OK (mounted=0, already_active=$ALREADY, gates=1/1)"
       exit 0
     fi
     if [ "$ALREADY" -gt 0 ] && [ "$PARTIAL_SAFE" != 1 ]; then
@@ -326,17 +468,19 @@ else
       [ "${SUM%% *}" = "$PATCHED" ] || { rollback_feat; echo "[features] FAILED: hash mismatch $REL"; exit 1; }
       MOUNTED_CNT=$((MOUNTED_CNT+1))
     done < "$MODDIR/files.tsv"
-    if ! set_gate 1; then
+    if ! set_gates 1; then
       rollback_feat
-      echo '[features] FAILED: cannot activate sys.coloros_native_suite=1'
+      echo '[features] FAILED: cannot activate suite/fluid gates'
       exit 1
     fi
-    echo "[features] OK (mounted=$MOUNTED_CNT, already_active=$ALREADY, gate=1)"
+    echo "[features] OK (mounted=$MOUNTED_CNT, already_active=$ALREADY, gates=1/1)"
   ); then
     FEAT_STATUS=OK
     : > "$SUITE_DIR/temp-root-applied"
   else
     FEAT_STATUS=FAILED
+    echo 'ABORT: features failed; skipping components/themes and refusing soft reboot.'
+    exit 1
   fi
 fi
 
@@ -436,7 +580,7 @@ else
   fi
 fi
 
-echo "SUMMARY: features=$FEAT_STATUS components=$COMP_STATUS themes=$THEME_STATUS gate=$(getprop sys.coloros_native_suite 2>/dev/null || echo 0) ns_warn=$NS_WARN"
+echo "SUMMARY: features=$FEAT_STATUS components=$COMP_STATUS themes=$THEME_STATUS suite_gate=$(getprop sys.coloros_native_suite 2>/dev/null || echo 0) fluid_gate=$(getprop sys.coloros_fluid_fix 2>/dev/null || echo 0) ns_warn=$NS_WARN"
 if [ "$FEAT_STATUS" = FAILED ] || [ "$COMP_STATUS" = FAILED ] || [ "$THEME_STATUS" = FAILED ]; then
   echo 'One or more active parts failed. Check the messages above before soft rebooting.'
   exit 1

@@ -1,9 +1,9 @@
 #!/system/bin/sh
 [ "${BOOTMODE:-}" = true ] || abort 'Install from the running root manager.'
 SUITE_DIR=$MODPATH
-ui_print 'ColorOS native suite V3: OEM APKs + device-local configuration + native-view repair Hook.'
+ui_print 'ColorOS native suite V4.0 beta: OEM APKs + device-local XML + Recents & UMS/Metis Fluid Cloud Hooks.'
 ui_print 'Bundled Zygisk/LSPosed frameworks and DB auto-setup are removed.'
-ui_print 'The rejected volume resize and control-panel Hook are removed. Control-center secondary panels remain unimplemented.'
+ui_print 'Note: If you hit issues with V4.0 beta, roll back to v3.0.'
 while read -r HASH REL; do
   [ -n "$HASH" ] || continue
   SUM=$(sha256sum "$SUITE_DIR/$REL")
@@ -75,18 +75,25 @@ for P in features components themes; do
 done
 # Native PackageManager performs the signature/version checks. No permission/privacy auto-acceptance.
 # PackageManager cannot read /data/adb. Give it a separately labeled temporary copy.
-APK_STAGE=/data/local/tmp/coloros-native-suite-install-$$.apk
-cp "$SUITE_DIR/payload/native-repairs.apk" "$APK_STAGE" || abort 'Cannot stage repair APK.'
-chmod 0644 "$APK_STAGE"
-chcon u:object_r:shell_data_file:s0 "$APK_STAGE" || { rm -f "$APK_STAGE"; abort 'Cannot label repair APK.'; }
-# cmd package forwards stdout to system_server: keep its descriptor a pipe rather
-# than a root-private /data/adb log file, which SELinux denies to system_server.
-INSTALL_RESULT=$(pm install -r --user 0 "$APK_STAGE" 2>&1)
-INSTALL_CODE=$?
-printf '%s\n' "$INSTALL_RESULT" > "$SUITE_DIR/hook-install.txt"
-rm -f "$APK_STAGE"
-[ "$INSTALL_CODE" = 0 ] || { cat "$SUITE_DIR/hook-install.txt"; abort 'Repair APK install failed.'; }
-grep -q Success "$SUITE_DIR/hook-install.txt" || abort 'Repair APK installation was not confirmed.'
+install_hook_apk() {
+  SRC_APK=$1
+  LOG_FILE=$2
+  LABEL=$3
+  APK_STAGE="/data/local/tmp/coloros-native-suite-$$-${LOG_FILE%.txt}.apk"
+  cp "$SRC_APK" "$APK_STAGE" || abort "Cannot stage $LABEL."
+  chmod 0644 "$APK_STAGE"
+  chcon u:object_r:shell_data_file:s0 "$APK_STAGE" || { rm -f "$APK_STAGE"; abort "Cannot label $LABEL."; }
+  # cmd package forwards stdout to system_server: keep its descriptor a pipe rather
+  # than a root-private /data/adb log file, which SELinux denies to system_server.
+  INSTALL_RESULT=$(pm install -r --user 0 "$APK_STAGE" 2>&1)
+  INSTALL_CODE=$?
+  printf '%s\n' "$INSTALL_RESULT" > "$SUITE_DIR/$LOG_FILE"
+  rm -f "$APK_STAGE"
+  [ "$INSTALL_CODE" = 0 ] || { cat "$SUITE_DIR/$LOG_FILE"; abort "$LABEL install failed."; }
+  grep -q Success "$SUITE_DIR/$LOG_FILE" || abort "$LABEL installation was not confirmed."
+}
+install_hook_apk "$SUITE_DIR/payload/native-repairs.apk" "hook-install.txt" "Recents Repair APK"
+install_hook_apk "$SUITE_DIR/payload/fluid-cloud-fix.apk" "hook-fluid-install.txt" "Fluid Cloud Fix APK"
 # Migrate only the previous companion when components are active and all its selected packages are covered.
 selected_has_pkg() {
   WANT_PKG=$1
@@ -120,8 +127,28 @@ if [ ! -f "$SUITE_DIR/parts/components/disable" ] && [ -s "$SUITE_DIR/parts/comp
   fi
  done
 fi
-ui_print 'Installation complete.'
-ui_print '- Persistent Root (KSU / KSU Next): reboot normally to apply.'
-ui_print '- Temp Root + soft reboot: tap the module Action button to auto-mount (no terminal needed), then soft reboot and tap Action again to verify.'
-ui_print 'Enable "ColorOS 堆叠稳定修复" in your LSPosed Manager with scope ONLY set to com.android.launcher, then reboot.'
+MISSING_FLUID_APPS=0
+if ! pm path com.oplus.pantanal.ums >/dev/null 2>&1; then
+  ui_print 'TIP: com.oplus.pantanal.ums (智慧建议服务) is not installed on this device; install a ROM-compatible version (e.g. via AppShare) for full Fluid Cloud.'
+  MISSING_FLUID_APPS=1
+fi
+if ! pm path com.oplus.metis >/dev/null 2>&1; then
+  ui_print 'TIP: com.oplus.metis (智慧决策服务) is not installed on this device; install a ROM-compatible version (e.g. via AppShare) for full Fluid Cloud.'
+  MISSING_FLUID_APPS=1
+fi
+ui_print 'Installation complete (V4.0 beta).'
+ui_print '- Permanent Root (KSU / KSU Next): reboot normally to apply.'
+if [ -f "$SUITE_DIR/parts/features/pending_migrate" ]; then
+  case "$SUITE_DIR" in
+    /data/adb/modules_update/*)
+      ui_print '- Temp Root upgrading over active v3 (staged in modules_update): perform a normal reboot first, then re-acquire Temp Root and tap Action (manager Action still runs old v3 until modules_update is promoted).' ;;
+    *)
+      ui_print '- Temp Root upgrading over active v3: tap Action to migrate XML mounts to V4, then soft reboot and tap Action again to verify.' ;;
+  esac
+else
+  ui_print '- Temp Root + soft reboot: tap the module Action button to auto-mount (no terminal needed), then soft reboot and tap Action again to verify.'
+fi
+ui_print 'Enable BOTH modules in LSPosed Manager, then reboot:'
+ui_print '  1) "ColorOS 堆叠稳定修复" -> scope ONLY: com.android.launcher'
+ui_print '  2) "ColorOS 流体云增强修复" -> scope: com.oplus.pantanal.ums + com.oplus.metis'
 ui_print 'OEM account login, permissions, weather city and real-order cloud eligibility still require the owner.'

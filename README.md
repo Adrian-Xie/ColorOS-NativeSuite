@@ -33,7 +33,7 @@
 ## 核心特性
 
 - **按本机 XML 增量修改**：直接读取你手机原有的系统特性文件并只改指定开关，不拿其他机型的配置整份硬盖，也不乱开高负载的全局模糊或重度动画。
-- **流体云与原厂配套组件**：补齐流体云声明及缺失的原签名原厂配套应用；手机原本已有的兼容组件不会被强制覆盖或降级。
+- **流体云与原厂配套组件**：补齐流体云声明及缺失的原签名原厂配套应用；附带仅作用于智慧建议服务（`com.oplus.pantanal.ums`）与智慧决策服务（`com.oplus.metis`）的定向流体云增强修复 Hook，在不影响系统全局负载的前提下解除低配档位限制；手机原本已有的兼容组件不会被强制覆盖或降级。
 - **堆叠后台 & 桌面卡片 + 稳定修复**：恢复原厂堆叠后台与桌面卡片，附带仅作用于系统桌面（`com.android.launcher`）的堆叠状态修复 Hook。
 - **原厂灵感主题资源**：补充原厂灵感主题入口与部分官方模板资源，直接由系统自带主题编辑器调用。
 - **无外部元模块依赖 & 安全可回退**：全部通过开机挂载生效，**不永久写入只读系统分区**；停用模块并重启即可干净还原。
@@ -65,15 +65,17 @@
    前往 [Releases 发布页](https://github.com/Adrian-Xie/ColorOS-NativeSuite/releases) 下载最新正式版 `ColorOS_NativeSuite_*.zip`（页面底部的 `Source code` 是源码，不能直接刷入）。
 3. **刷入并重启**
    在 KernelSU / KernelSU Next 中刷入整合 ZIP（**切勿与其他同类补全包或扩展包同时启用**），刷完后手动重启手机。
-4. **手动勾选桌面修复作用域**
-   开机后打开 LSPosed 管理器，启用 **「ColorOS 堆叠稳定修复」**，作用域**仅勾选系统桌面 `com.android.launcher`**，再重启一次即可生效。
+4. **手动勾选 LSPosed 模块作用域**
+   开机后打开 LSPosed 管理器，分别启用以下两个模块，再重启一次即可生效：
+   - **「ColorOS 堆叠稳定修复」** → 作用域**仅勾选系统桌面 `com.android.launcher`**
+   - **「ColorOS 流体云增强修复」** → 作用域勾选 **智慧建议服务（`com.oplus.pantanal.ums`）** 与 **智慧决策服务（`com.oplus.metis`）**
 
 ### 方式二：临时 Root + 软重启（免终端，点 Action 按钮自动执行）
 
-1. 确保当前临时 Root 环境已具备已启用的 LSPosed 框架，刷入最新正式版整合 ZIP（首次刷入若模块列表尚未出现「操作 / Action」按钮，先软重启一次让模块就位）。
+1. 确保当前临时 Root 环境已具备已启用的 LSPosed 框架，刷入整合 ZIP（首次刷入若模块列表尚未出现「操作 / Action」按钮，先软重启一次让模块就位）。
 2. 在 Root 管理器中**直接点击本模块的「操作 / Action」按钮**，模块会自动检测到未走开机挂载并完成全局命名空间热挂载。
 3. 看到提示「Mounts ready」后，使用你临时 Root 工具里的「软重启」。
-4. 软重启回到桌面后，**再点一次「操作 / Action」按钮**即可自动完成全项验收（核对 XML、门控与 `pm path` 组件注册）；同时在 LSPosed 管理器确认已勾选系统桌面 `com.android.launcher`。*(冷重启后挂载会随系统自动还原，重新拿临时 Root 后再点一次 Action + 软重启即可；进阶玩家也可直接在终端调用内置的 `soft-reboot-apply.sh`。)*
+4. 软重启回到桌面后，**再点一次「操作 / Action」按钮**即可自动完成全项验收（核对 XML、双门控与 `pm path` 组件注册）；同时在 LSPosed 管理器确认上述两个模块及对应作用域均已勾选。*(冷重启后挂载会随系统自动还原，重新拿临时 Root 后再点一次 Action + 软重启即可；进阶玩家也可直接在终端调用内置的 `soft-reboot-apply.sh`。)*
 
 ---
 
@@ -84,7 +86,7 @@
 
 在 KernelSU 管理器里点击本模块的 **Action** 按钮，即可直接查看：
 - `[features]` / `[components]` / `[themes]` 各自的实时运行状态与标记；
-- `[Hook]` 门控属性 `sys.coloros_native_suite` 是否为 `1` 以及修复 APK 路径；
+- `[Hook]` 门控属性 `sys.coloros_native_suite` / `sys.coloros_fluid_fix` 是否为 `1` 以及两款修复 APK 路径；
 - 原厂流体云能力接口返回值与配套组件路径。
 
 临时 Root 用户在未挂载时点 Action 会自动热挂载，软重启后再点 Action 会自动运行完整验收。
@@ -109,7 +111,7 @@
 <summary><b>4. 如何彻底回退与卸载？</b></summary>
 
 - **临时回退**：在 Root 管理器中停用整合模块并重启，所有挂载即刻撤销。
-- **彻底卸载**：在 Root 管理器卸载整合模块并重启。卸载脚本会自动关闭门控并在系统服务就绪时尝试卸载修复 APK；若重启后手机应用列表里仍有残留，手动卸载「ColorOS 堆叠稳定修复」或执行 `pm uninstall --user 0 cn.local.plt120.recentsfix` 即可。用户自备的 Zygisk / LSPosed 框架不会被改动。
+- **彻底卸载**：在 Root 管理器卸载整合模块并重启。卸载脚本会自动关闭门控并在系统服务就绪时尝试卸载两款修复 APK；若重启后手机应用列表里仍有残留，手动卸载「ColorOS 堆叠稳定修复」「ColorOS 流体云增强修复」，或执行 `pm uninstall --user 0 cn.local.plt120.recentsfix` 与 `pm uninstall --user 0 cn.local.coloros.fluidcloudfix` 即可。用户自备的 Zygisk / LSPosed 框架不会被改动。
 
 </details>
 
@@ -124,7 +126,8 @@
 │   │   ├── features/             # 本机自适应 XML 特性补丁脚本
 │   │   ├── components/           # 原厂配套组件筛选与独立 OverlayFS 挂载脚本
 │   │   ├── themes/               # 原厂灵感主题资源准备与挂载脚本
-│   │   └── recents_repair/       # 桌面堆叠稳定修复 Hook 源码
+│   │   ├── recents_repair/       # 桌面堆叠稳定修复 Hook 源码
+│   │   └── fluid_cloud_fix/      # UMS / Metis 流体云增强修复 Hook 源码
 │   ├── suite_research/
 │   │   └── ThemeSetup.java       # 主题模板目录合并与校验辅助程序
 │   ├── coloros_native_suite/     # 发布包顶层脚本快照（含 soft-reboot-apply.sh）

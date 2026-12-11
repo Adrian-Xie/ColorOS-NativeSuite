@@ -1,14 +1,16 @@
-"""One flashable suite: device-local XML, OEM packages, native repair APK and temp-root apply script (no bundled frameworks)."""
+"""One flashable suite: device-local XML, OEM packages, native repair APKs and temp-root apply script (no bundled frameworks)."""
 from pathlib import Path
-import argparse, hashlib, json, shutil, sys, zipfile
+import argparse, hashlib, json, shutil, struct, sys, zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / 'work/public_v2'
 SNAPSHOT = ROOT / 'work/coloros_native_suite'
 OUT = ROOT / 'outputs/integrated'
-VERSION = '3.0'
-VERSION_CODE = '30000'
+VERSION = '4.0-beta'
+VERSION_CODE = '40000'
 ARTIFACT_NAME = f'ColorOS_NativeSuite_{VERSION}.zip'
+EXPECTED_FLUID_CERT_SHA256 = '44d765c0bfbd836a42d1cb77385a0c1247834ddac13570f240b6822517f3d57b'
+EXPECTED_FLUID_APK_SHA256 = '4e673be9b3933d38d5b2740dba666098bffb4d3ece175a4dec2748c5014ccf73'
 
 FORBIDDEN_ENTRIES = {
     'setup-hook.sh',
@@ -22,6 +24,10 @@ FORBIDDEN_BASENAMES = {
     'disable',
     'remove',
     'pending_boot',
+    'pending_migrate',
+    'migrate',
+    'inodes.tsv',
+    'awk.sha256',
     'selected.tsv',
     'selection.txt',
     'status.txt',
@@ -29,9 +35,11 @@ FORBIDDEN_BASENAMES = {
     'prepare-log.txt',
     'wallpapers-apk.txt',
     'hook-install.txt',
+    'hook-fluid-install.txt',
     'hook-setup.txt',
     'hook-setup.log',
     'hook-uninstall.txt',
+    'hook-fluid-uninstall.txt',
     'framework_first_install',
     'files.tsv',
     'skipped.txt',
@@ -42,20 +50,20 @@ LF_ONLY_NAMES = {'module.prop', 'xposed_init', 'payloads.sha256'}
 
 TOP_FILES = {
     'module.prop': f'''id=plt120_selective_features
-name=ColorOS 原生功能整合补全（V3 正式版）
+name=ColorOS 原生功能整合补全（V4.0 beta）
 version={VERSION}
 versionCode={VERSION_CODE}
 author=Local customization; OEM APKs from user-supplied extension
-description=原厂流体云配套、堆叠后台、桌面卡片、主题资源与堆叠稳定修复。面向 ColorOS 15+，支持 KSU 开机挂载，临时 Root 可直接点模块 Action 按钮自动热挂载并软重启生效。不再内置 Zygisk/LSPosed，需自备兼容框架并手动在 LSPosed 勾选系统桌面。
+description=【V4.0 beta 测试版】原厂流体云配套、堆叠后台、桌面卡片、主题资源、堆叠稳定修复，新增 UMS/Metis 双作用域流体云增强修复模块（定向解除低配流体云限制，不波及系统全局负载）。面向 ColorOS 15+，支持 KSU 永久 Root 与临时 Root Action 自动热挂载；如遇异常请回退至 v3.0 正式版。
 ''',
     'skip_mount': '',
     'skip_mountify': '',
     'customize.sh': r'''#!/system/bin/sh
 [ "${BOOTMODE:-}" = true ] || abort 'Install from the running root manager.'
 SUITE_DIR=$MODPATH
-ui_print 'ColorOS native suite V3: OEM APKs + device-local configuration + native-view repair Hook.'
+ui_print 'ColorOS native suite V4.0 beta: OEM APKs + device-local XML + Recents & UMS/Metis Fluid Cloud Hooks.'
 ui_print 'Bundled Zygisk/LSPosed frameworks and DB auto-setup are removed.'
-ui_print 'The rejected volume resize and control-panel Hook are removed. Control-center secondary panels remain unimplemented.'
+ui_print 'Note: If you hit issues with V4.0 beta, roll back to v3.0.'
 while read -r HASH REL; do
   [ -n "$HASH" ] || continue
   SUM=$(sha256sum "$SUITE_DIR/$REL")
@@ -127,18 +135,25 @@ for P in features components themes; do
 done
 # Native PackageManager performs the signature/version checks. No permission/privacy auto-acceptance.
 # PackageManager cannot read /data/adb. Give it a separately labeled temporary copy.
-APK_STAGE=/data/local/tmp/coloros-native-suite-install-$$.apk
-cp "$SUITE_DIR/payload/native-repairs.apk" "$APK_STAGE" || abort 'Cannot stage repair APK.'
-chmod 0644 "$APK_STAGE"
-chcon u:object_r:shell_data_file:s0 "$APK_STAGE" || { rm -f "$APK_STAGE"; abort 'Cannot label repair APK.'; }
-# cmd package forwards stdout to system_server: keep its descriptor a pipe rather
-# than a root-private /data/adb log file, which SELinux denies to system_server.
-INSTALL_RESULT=$(pm install -r --user 0 "$APK_STAGE" 2>&1)
-INSTALL_CODE=$?
-printf '%s\n' "$INSTALL_RESULT" > "$SUITE_DIR/hook-install.txt"
-rm -f "$APK_STAGE"
-[ "$INSTALL_CODE" = 0 ] || { cat "$SUITE_DIR/hook-install.txt"; abort 'Repair APK install failed.'; }
-grep -q Success "$SUITE_DIR/hook-install.txt" || abort 'Repair APK installation was not confirmed.'
+install_hook_apk() {
+  SRC_APK=$1
+  LOG_FILE=$2
+  LABEL=$3
+  APK_STAGE="/data/local/tmp/coloros-native-suite-$$-${LOG_FILE%.txt}.apk"
+  cp "$SRC_APK" "$APK_STAGE" || abort "Cannot stage $LABEL."
+  chmod 0644 "$APK_STAGE"
+  chcon u:object_r:shell_data_file:s0 "$APK_STAGE" || { rm -f "$APK_STAGE"; abort "Cannot label $LABEL."; }
+  # cmd package forwards stdout to system_server: keep its descriptor a pipe rather
+  # than a root-private /data/adb log file, which SELinux denies to system_server.
+  INSTALL_RESULT=$(pm install -r --user 0 "$APK_STAGE" 2>&1)
+  INSTALL_CODE=$?
+  printf '%s\n' "$INSTALL_RESULT" > "$SUITE_DIR/$LOG_FILE"
+  rm -f "$APK_STAGE"
+  [ "$INSTALL_CODE" = 0 ] || { cat "$SUITE_DIR/$LOG_FILE"; abort "$LABEL install failed."; }
+  grep -q Success "$SUITE_DIR/$LOG_FILE" || abort "$LABEL installation was not confirmed."
+}
+install_hook_apk "$SUITE_DIR/payload/native-repairs.apk" "hook-install.txt" "Recents Repair APK"
+install_hook_apk "$SUITE_DIR/payload/fluid-cloud-fix.apk" "hook-fluid-install.txt" "Fluid Cloud Fix APK"
 # Migrate only the previous companion when components are active and all its selected packages are covered.
 selected_has_pkg() {
   WANT_PKG=$1
@@ -172,10 +187,30 @@ if [ ! -f "$SUITE_DIR/parts/components/disable" ] && [ -s "$SUITE_DIR/parts/comp
   fi
  done
 fi
-ui_print 'Installation complete.'
-ui_print '- Persistent Root (KSU / KSU Next): reboot normally to apply.'
-ui_print '- Temp Root + soft reboot: tap the module Action button to auto-mount (no terminal needed), then soft reboot and tap Action again to verify.'
-ui_print 'Enable "ColorOS 堆叠稳定修复" in your LSPosed Manager with scope ONLY set to com.android.launcher, then reboot.'
+MISSING_FLUID_APPS=0
+if ! pm path com.oplus.pantanal.ums >/dev/null 2>&1; then
+  ui_print 'TIP: com.oplus.pantanal.ums (智慧建议服务) is not installed on this device; install a ROM-compatible version (e.g. via AppShare) for full Fluid Cloud.'
+  MISSING_FLUID_APPS=1
+fi
+if ! pm path com.oplus.metis >/dev/null 2>&1; then
+  ui_print 'TIP: com.oplus.metis (智慧决策服务) is not installed on this device; install a ROM-compatible version (e.g. via AppShare) for full Fluid Cloud.'
+  MISSING_FLUID_APPS=1
+fi
+ui_print 'Installation complete (V4.0 beta).'
+ui_print '- Permanent Root (KSU / KSU Next): reboot normally to apply.'
+if [ -f "$SUITE_DIR/parts/features/pending_migrate" ]; then
+  case "$SUITE_DIR" in
+    /data/adb/modules_update/*)
+      ui_print '- Temp Root upgrading over active v3 (staged in modules_update): perform a normal reboot first, then re-acquire Temp Root and tap Action (manager Action still runs old v3 until modules_update is promoted).' ;;
+    *)
+      ui_print '- Temp Root upgrading over active v3: tap Action to migrate XML mounts to V4, then soft reboot and tap Action again to verify.' ;;
+  esac
+else
+  ui_print '- Temp Root + soft reboot: tap the module Action button to auto-mount (no terminal needed), then soft reboot and tap Action again to verify.'
+fi
+ui_print 'Enable BOTH modules in LSPosed Manager, then reboot:'
+ui_print '  1) "ColorOS 堆叠稳定修复" -> scope ONLY: com.android.launcher'
+ui_print '  2) "ColorOS 流体云增强修复" -> scope: com.oplus.pantanal.ums + com.oplus.metis'
 ui_print 'OEM account login, permissions, weather city and real-order cloud eligibility still require the owner.'
 ''',
     'post-fs-data.sh': r'''#!/system/bin/sh
@@ -195,11 +230,20 @@ for P in features components themes; do sh "$SUITE_DIR/parts/$P/service.sh"; don
     'action.sh': r'''#!/system/bin/sh
 SUITE_DIR=${0%/*}
 GATE=$(getprop sys.coloros_native_suite 2>/dev/null || echo 0)
-if [ "$GATE" != 1 ] \
+FLUID_GATE=$(getprop sys.coloros_fluid_fix 2>/dev/null || echo 0)
+NEED_APPLY=0
+if [ "$GATE" != 1 ] || [ "$FLUID_GATE" != 1 ] || [ -f "$SUITE_DIR/parts/features/pending_migrate" ]; then
+  NEED_APPLY=1
+elif [ -f "$SUITE_DIR/temp-root-applied" ] && [ -s "$SUITE_DIR/parts/features/files.tsv" ]; then
+  CUR_AWK=$(sha256sum "$SUITE_DIR/parts/features/patch_features.awk" 2>/dev/null || true)
+  SAVED_AWK=$(cat "$SUITE_DIR/parts/features/awk.sha256" 2>/dev/null || true)
+  [ -n "${CUR_AWK%% *}" ] && [ "${CUR_AWK%% *}" = "$SAVED_AWK" ] || NEED_APPLY=1
+fi
+if [ "$NEED_APPLY" = 1 ] \
   && [ ! -e "$SUITE_DIR/disable" ] && [ ! -e "$SUITE_DIR/remove" ] \
   && [ ! -f "$SUITE_DIR/parts/features/disable" ] && [ ! -f "$SUITE_DIR/parts/features/remove" ] \
   && [ ! -f "$SUITE_DIR/parts/features/pending_boot" ]; then
- echo '=== Startup mount not detected (Temp Root mode): auto-applying mounts ==='
+ echo '=== Startup mount not detected or upgrade migration pending (Temp Root mode): auto-applying mounts ==='
  if sh "$SUITE_DIR/soft-reboot-apply.sh"; then
   echo '>>> Mounts ready! Trigger a soft reboot now, then tap Action again to verify. <<<'
   exit 0
@@ -210,7 +254,7 @@ if [ "$GATE" != 1 ] \
  fi
 fi
 VERIFY_RC=0
-if [ "$GATE" = 1 ] && [ -f "$SUITE_DIR/temp-root-applied" ]; then
+if [ "$GATE" = 1 ] && [ "$FLUID_GATE" = 1 ] && [ -f "$SUITE_DIR/temp-root-applied" ]; then
  sh "$SUITE_DIR/soft-reboot-apply.sh" --verify || VERIFY_RC=$?
  echo '---'
 fi
@@ -220,25 +264,54 @@ for P in features components themes; do
 done
 echo '[Hook]'
 printf 'GATE sys.coloros_native_suite=%s\n' "$(getprop sys.coloros_native_suite 0)"
-printf 'APK: '; pm path cn.local.plt120.recentsfix 2>/dev/null || echo 'not installed'
-echo 'Note: Enable "ColorOS 堆叠稳定修复" manually in LSPosed for com.android.launcher only.'
+printf 'GATE sys.coloros_fluid_fix=%s\n' "$(getprop sys.coloros_fluid_fix 0)"
+printf 'Recents APK: '; pm path cn.local.plt120.recentsfix 2>/dev/null || echo 'not installed'
+printf 'FluidFix APK: '; pm path cn.local.coloros.fluidcloudfix 2>/dev/null || echo 'not installed'
+echo 'Note 1: Enable "ColorOS 堆叠稳定修复" in LSPosed for com.android.launcher only.'
+echo 'Note 2: Enable "ColorOS 流体云增强修复" in LSPosed for com.oplus.pantanal.ums + com.oplus.metis.'
 [ -s "$SUITE_DIR/status.txt" ] && cat "$SUITE_DIR/status.txt"
 echo '[OEM fluid capability]'
 content call --uri content://com.oplus.pantanal.ums.IntentProvider --method isFluidCloudSupport 2>&1
 echo '[OEM companion components]'
 for PKG in com.heytap.speechassist com.oplus.pantanal.ums com.oplus.metis com.coloros.sceneservice com.coloros.colordirectservice com.coloros.directui; do
- printf '%s: ' "$PKG"; pm path "$PKG" 2>/dev/null
+ printf '%s: ' "$PKG"
+ if ! pm path "$PKG" 2>/dev/null; then
+  case "$PKG" in
+   com.oplus.pantanal.ums|com.oplus.metis) echo 'NOT INSTALLED (install ROM-compatible APK via AppShare for full Fluid Cloud)' ;;
+   *) echo 'not installed' ;;
+  esac
+ fi
 done
 exit "$VERIFY_RC"
 ''',
     'uninstall.sh': r'''#!/system/bin/sh
 SUITE_DIR=${0%/*}
-setprop sys.coloros_native_suite 0
+RESETPROP_BIN=
+for RP in /data/adb/ksu/bin/resetprop /data/adb/magisk/resetprop /data/adb/ap/bin/resetprop; do
+  if [ -x "$RP" ]; then
+    RESETPROP_BIN=$RP
+    break
+  fi
+done
+clear_prop() {
+  if [ -n "$RESETPROP_BIN" ]; then
+    "$RESETPROP_BIN" -n "$1" 0 >/dev/null 2>&1 || setprop "$1" 0 >/dev/null 2>&1 || true
+  else
+    setprop "$1" 0 >/dev/null 2>&1 || true
+  fi
+}
+clear_prop sys.coloros_native_suite
+clear_prop sys.coloros_fluid_fix
 # Frameworks are user-managed; never touch them.
 if pm path cn.local.plt120.recentsfix >/dev/null 2>&1; then
  UNINSTALL_OUT=$(pm uninstall --user 0 cn.local.plt120.recentsfix 2>&1)
  UNINSTALL_RC=$?
  printf 'rc=%s %s\n' "$UNINSTALL_RC" "$UNINSTALL_OUT" > "$SUITE_DIR/hook-uninstall.txt" 2>/dev/null || true
+fi
+if pm path cn.local.coloros.fluidcloudfix >/dev/null 2>&1; then
+ UNINSTALL_OUT=$(pm uninstall --user 0 cn.local.coloros.fluidcloudfix 2>&1)
+ UNINSTALL_RC=$?
+ printf 'rc=%s %s\n' "$UNINSTALL_RC" "$UNINSTALL_OUT" > "$SUITE_DIR/hook-fluid-uninstall.txt" 2>/dev/null || true
 fi
 ''',
     'soft-reboot-apply.sh': r'''#!/system/bin/sh
@@ -252,9 +325,9 @@ for ARG in "$@"; do
     --soft-reboot) DO_SOFT_REBOOT=1 ;;
     -h|--help)
       echo 'Usage: sh soft-reboot-apply.sh [--soft-reboot | --verify]'
-      echo '  (default)      Mount features/components/themes in PID 1 mount namespace and enable Hook gate.'
+      echo '  (default)      Mount features/components/themes in PID 1 mount namespace and enable Hook gates.'
       echo '  --soft-reboot  Same as default, then run "setprop ctl.restart zygote" if features succeeded.'
-      echo '  --verify       Verify active mounts, Hook gate and PackageManager component registration.'
+      echo '  --verify       Verify active mounts, Hook gates and PackageManager component registration.'
       exit 0 ;;
     *)
       echo "ERROR: unknown argument: $ARG"
@@ -282,14 +355,39 @@ if [ -z "$RESETPROP_BIN" ]; then
   [ -n "$RP_CMD" ] && [ -x "$RP_CMD" ] && RESETPROP_BIN=$RP_CMD
 fi
 
-set_gate() {
-  VAL=$1
+set_prop_checked() {
+  KEY=$1
+  VAL=$2
   if [ -n "$RESETPROP_BIN" ]; then
-    "$RESETPROP_BIN" -n sys.coloros_native_suite "$VAL" >/dev/null 2>&1 || return 1
+    "$RESETPROP_BIN" -n "$KEY" "$VAL" >/dev/null 2>&1 || return 1
   else
-    setprop sys.coloros_native_suite "$VAL" >/dev/null 2>&1 || return 1
+    setprop "$KEY" "$VAL" >/dev/null 2>&1 || return 1
   fi
-  [ "$(getprop sys.coloros_native_suite 2>/dev/null)" = "$VAL" ]
+  [ "$(getprop "$KEY" 2>/dev/null)" = "$VAL" ]
+}
+
+set_gates() {
+  VAL=$1
+  if [ "$VAL" = 1 ]; then
+    if ! set_prop_checked sys.coloros_fluid_fix 1; then
+      set_prop_checked sys.coloros_native_suite 0 || true
+      set_prop_checked sys.coloros_fluid_fix 0 || true
+      echo "[gates] FAILED activating sys.coloros_fluid_fix (final suite=$(getprop sys.coloros_native_suite 2>/dev/null || echo ?), fluid=$(getprop sys.coloros_fluid_fix 2>/dev/null || echo ?))"
+      return 1
+    fi
+    if ! set_prop_checked sys.coloros_native_suite 1; then
+      set_prop_checked sys.coloros_native_suite 0 || true
+      set_prop_checked sys.coloros_fluid_fix 0 || true
+      echo "[gates] FAILED activating sys.coloros_native_suite (final suite=$(getprop sys.coloros_native_suite 2>/dev/null || echo ?), fluid=$(getprop sys.coloros_fluid_fix 2>/dev/null || echo ?))"
+      return 1
+    fi
+    return 0
+  else
+    RC=0
+    set_prop_checked sys.coloros_native_suite 0 || RC=1
+    set_prop_checked sys.coloros_fluid_fix 0 || RC=1
+    return "$RC"
+  fi
 }
 
 find_nsenter() {
@@ -358,11 +456,20 @@ run_verify() {
   # 1. features
   if [ -f "$SUITE_DIR/parts/features/disable" ] || [ -f "$SUITE_DIR/parts/features/remove" ]; then
     echo '[features] SKIPPED: disabled/removed'
+  elif [ -f "$SUITE_DIR/parts/features/pending_migrate" ]; then
+    echo '[features] FAILED: pending_migrate still present (upgrade migration not completed)'
+    V_FAIL=1
   elif [ ! -s "$SUITE_DIR/parts/features/files.tsv" ]; then
     echo '[features] FAILED: files.tsv missing or empty'
     V_FAIL=1
   else
     F_OK=1
+    CUR_AWK=$(sha256sum "$SUITE_DIR/parts/features/patch_features.awk" 2>/dev/null || true)
+    SAVED_AWK=$(cat "$SUITE_DIR/parts/features/awk.sha256" 2>/dev/null || true)
+    if [ -z "${CUR_AWK%% *}" ] || [ "${CUR_AWK%% *}" != "$SAVED_AWK" ]; then
+      echo '[features] FAILED: awk.sha256 mismatch (stale XML rules)'
+      F_OK=0
+    fi
     while read -r REL ORIGINAL PATCHED; do
       [ -n "$REL" ] || continue
       SUM=$(sha256sum "/$REL" 2>/dev/null || true)
@@ -372,10 +479,11 @@ run_verify() {
       fi
     done < "$SUITE_DIR/parts/features/files.tsv"
     GATE=$(getprop sys.coloros_native_suite 2>/dev/null || echo 0)
-    if [ "$F_OK" = 1 ] && [ "$GATE" = 1 ]; then
-      echo '[features] OK (XML mounts verified, gate=1)'
+    FLUID_GATE=$(getprop sys.coloros_fluid_fix 2>/dev/null || echo 0)
+    if [ "$F_OK" = 1 ] && [ "$GATE" = 1 ] && [ "$FLUID_GATE" = 1 ]; then
+      echo '[features] OK (XML mounts + awk hash verified, gates=1/1)'
     else
-      echo "[features] FAILED (mounts_ok=$F_OK, gate=$GATE)"
+      echo "[features] FAILED (mounts_ok=$F_OK, suite_gate=$GATE, fluid_gate=$FLUID_GATE)"
       V_FAIL=1
     fi
   fi
@@ -436,12 +544,19 @@ EOF
     ) || V_FAIL=1
   fi
 
-  # 4. Hook APK
+  # 4. Hook APKs
   APK_PATH=$(pm path cn.local.plt120.recentsfix 2>/dev/null || true)
   if [ -n "$APK_PATH" ]; then
-    echo "[Hook] APK installed ($APK_PATH); ensure enabled for com.android.launcher in LSPosed"
+    echo "[Hook] Recents APK installed ($APK_PATH); ensure enabled for com.android.launcher in LSPosed"
   else
     echo '[Hook] FAILED: cn.local.plt120.recentsfix is not installed'
+    V_FAIL=1
+  fi
+  FLUID_APK_PATH=$(pm path cn.local.coloros.fluidcloudfix 2>/dev/null || true)
+  if [ -n "$FLUID_APK_PATH" ]; then
+    echo "[Hook] FluidFix APK installed ($FLUID_APK_PATH); ensure enabled for com.oplus.pantanal.ums + com.oplus.metis in LSPosed"
+  else
+    echo '[Hook] FAILED: cn.local.coloros.fluidcloudfix is not installed'
     V_FAIL=1
   fi
 
@@ -501,17 +616,117 @@ check_target_process_ns "$INIT_NS" || NS_WARN=1
 # 1. features
 FEAT_STATUS=FAILED
 if [ -f "$SUITE_DIR/parts/features/disable" ] || [ -f "$SUITE_DIR/parts/features/remove" ]; then
-  set_gate 0 || true
+  set_gates 0 || true
   FEAT_STATUS=SKIPPED
   echo '[features] SKIPPED: disabled/removed'
 else
   if (
     MODDIR="$SUITE_DIR/parts/features"
     . "$MODDIR/common.sh"
+
+    CUR_AWK_HASH=$(current_awk_hash) || { echo '[features] FAILED: cannot hash patch_features.awk'; exit 1; }
+    SAVED_AWK_HASH=$(cat "$MODDIR/awk.sha256" 2>/dev/null || true)
+    NEED_MIGRATE=0
+    if [ -f "$MODDIR/pending_migrate" ]; then
+      NEED_MIGRATE=1
+    elif [ -s "$MODDIR/files.tsv" ] && [ "$SAVED_AWK_HASH" != "$CUR_AWK_HASH" ]; then
+      NEED_MIGRATE=1
+    fi
+
+    if [ "$NEED_MIGRATE" = 1 ]; then
+      OLD_MANIFEST=
+      OLD_INODES=
+      OLD_GEN_DIR=
+      if [ -f "$MODDIR/pending_migrate" ]; then
+        [ -s "$MODDIR/migrate/files.tsv" ] && OLD_MANIFEST="$MODDIR/migrate/files.tsv"
+        [ -f "$MODDIR/migrate/inodes.tsv" ] && OLD_INODES="$MODDIR/migrate/inodes.tsv"
+      elif [ -s "$MODDIR/files.tsv" ]; then
+        OLD_MANIFEST="$MODDIR/files.tsv"
+        OLD_GEN_DIR="$MODDIR/generated"
+      fi
+      if [ -z "$OLD_MANIFEST" ]; then
+        echo '[features] FAILED: previous active feature mount detected without verifiable migration manifest; please perform a normal reboot first.'
+        exit 1
+      fi
+
+      lookup_old_inode() {
+        WANT_REL=$1
+        if [ -n "$OLD_INODES" ] && [ -r "$OLD_INODES" ]; then
+          while read -r I_REL I_DI; do
+            [ "$I_REL" = "$WANT_REL" ] && { printf '%s' "$I_DI"; return 0; }
+          done < "$OLD_INODES"
+        fi
+        if [ -n "$OLD_GEN_DIR" ] && [ -f "$OLD_GEN_DIR/$WANT_REL" ]; then
+          file_dev_ino "$OLD_GEN_DIR/$WANT_REL" && return 0
+        fi
+        return 1
+      }
+
+      # Pre-check ALL old manifest entries before modifying any mount or gate.
+      UMOUNT_LIST=
+      OLD_COUNT=0
+      while read -r REL ORIGINAL PATCHED; do
+        [ -n "$REL" ] || continue
+        OLD_COUNT=$((OLD_COUNT+1))
+        REAL_MP=$(readlink -f "/$REL" 2>/dev/null || true)
+        [ -n "$REAL_MP" ] || { echo "[features] FAILED: cannot resolve canonical path for /$REL; normal reboot required."; exit 1; }
+        CUR_SUM=$(sha256sum "$REAL_MP" 2>/dev/null || true)
+        CUR_HASH=${CUR_SUM%% *}
+        [ -n "$CUR_HASH" ] || { echo "[features] FAILED: cannot hash $REAL_MP during migration pre-check; normal reboot required."; exit 1; }
+        MP_MATCH=
+        if is_exact_mountpoint "$REAL_MP"; then
+          MP_MATCH="$REAL_MP"
+        elif [ "$REAL_MP" != "/$REL" ] && is_exact_mountpoint "/$REL"; then
+          MP_MATCH="/$REL"
+        fi
+        if [ -n "$MP_MATCH" ]; then
+          if [ "$CUR_HASH" != "$PATCHED" ]; then
+            echo "[features] FAILED: $MP_MATCH is mounted but hash does not match previous PATCHED; refusing to unmount unknown mount. Normal reboot required."
+            exit 1
+          fi
+          EXP_DI=$(lookup_old_inode "$REL" 2>/dev/null || true)
+          ACT_DI=$(file_dev_ino "$MP_MATCH" 2>/dev/null || true)
+          if [ -z "$EXP_DI" ] || [ -z "$ACT_DI" ] || [ "$EXP_DI" != "$ACT_DI" ]; then
+            echo "[features] FAILED: $MP_MATCH mount ownership (dev:inode) could not be verified ($ACT_DI != $EXP_DI); refusing to unmount. Normal reboot required."
+            exit 1
+          fi
+          UMOUNT_LIST="$UMOUNT_LIST $MP_MATCH"
+        else
+          if [ "$CUR_HASH" != "$ORIGINAL" ]; then
+            echo "[features] FAILED: $REAL_MP is not a mountpoint and differs from ORIGINAL baseline; normal reboot required."
+            exit 1
+          fi
+        fi
+      done < "$OLD_MANIFEST"
+      [ "$OLD_COUNT" -gt 0 ] || { echo '[features] FAILED: empty migration manifest; normal reboot required.'; exit 1; }
+
+      set_gates 0 || { echo '[features] FAILED: cannot clear gates before XML migration'; exit 1; }
+      for MP_TARGET in $UMOUNT_LIST; do
+        umount "$MP_TARGET" || { echo "[features] FAILED: umount $MP_TARGET failed during migration; please perform a normal reboot."; exit 1; }
+        if is_exact_mountpoint "$MP_TARGET"; then
+          echo "[features] FAILED: $MP_TARGET is still mounted after umount; please perform a normal reboot."
+          exit 1
+        fi
+      done
+      while read -r REL ORIGINAL PATCHED; do
+        [ -n "$REL" ] || continue
+        REAL_MP=$(readlink -f "/$REL" 2>/dev/null || true)
+        [ -n "$REAL_MP" ] || { echo "[features] FAILED: cannot resolve /$REL after umount; please perform a normal reboot."; exit 1; }
+        CUR_SUM=$(sha256sum "$REAL_MP" 2>/dev/null || true)
+        if [ "${CUR_SUM%% *}" != "$ORIGINAL" ]; then
+          echo "[features] FAILED: $REAL_MP did not revert to ORIGINAL baseline after umount; please perform a normal reboot."
+          exit 1
+        fi
+      done < "$OLD_MANIFEST"
+      rm -rf "$MODDIR/migrate" "$MODDIR/pending_migrate"
+      generate_files || { echo "[features] FAILED: ${PATCH_ERROR:-cannot generate upgraded XML}"; exit 1; }
+    fi
+
     ALREADY_ALL=0
     ALREADY=0
     PARTIAL_SAFE=0
-    if [ -s "$MODDIR/files.tsv" ]; then
+    SAVED_AWK_HASH=$(cat "$MODDIR/awk.sha256" 2>/dev/null || true)
+    if [ -s "$MODDIR/files.tsv" ] && [ "$SAVED_AWK_HASH" = "$CUR_AWK_HASH" ]; then
       ALREADY_ALL=1
       PARTIAL_SAFE=1
       TOTAL_F=0
@@ -533,11 +748,11 @@ else
       [ "$TOTAL_F" -gt 0 ] || { ALREADY_ALL=0; PARTIAL_SAFE=0; }
     fi
     if [ "$ALREADY_ALL" = 1 ]; then
-      if ! set_gate 1; then
-        echo '[features] FAILED: cannot activate sys.coloros_native_suite=1'
+      if ! set_gates 1; then
+        echo '[features] FAILED: cannot activate suite/fluid gates'
         exit 1
       fi
-      echo "[features] OK (mounted=0, already_active=$ALREADY, gate=1)"
+      echo "[features] OK (mounted=0, already_active=$ALREADY, gates=1/1)"
       exit 0
     fi
     if [ "$ALREADY" -gt 0 ] && [ "$PARTIAL_SAFE" != 1 ]; then
@@ -569,17 +784,19 @@ else
       [ "${SUM%% *}" = "$PATCHED" ] || { rollback_feat; echo "[features] FAILED: hash mismatch $REL"; exit 1; }
       MOUNTED_CNT=$((MOUNTED_CNT+1))
     done < "$MODDIR/files.tsv"
-    if ! set_gate 1; then
+    if ! set_gates 1; then
       rollback_feat
-      echo '[features] FAILED: cannot activate sys.coloros_native_suite=1'
+      echo '[features] FAILED: cannot activate suite/fluid gates'
       exit 1
     fi
-    echo "[features] OK (mounted=$MOUNTED_CNT, already_active=$ALREADY, gate=1)"
+    echo "[features] OK (mounted=$MOUNTED_CNT, already_active=$ALREADY, gates=1/1)"
   ); then
     FEAT_STATUS=OK
     : > "$SUITE_DIR/temp-root-applied"
   else
     FEAT_STATUS=FAILED
+    echo 'ABORT: features failed; skipping components/themes and refusing soft reboot.'
+    exit 1
   fi
 fi
 
@@ -679,7 +896,7 @@ else
   fi
 fi
 
-echo "SUMMARY: features=$FEAT_STATUS components=$COMP_STATUS themes=$THEME_STATUS gate=$(getprop sys.coloros_native_suite 2>/dev/null || echo 0) ns_warn=$NS_WARN"
+echo "SUMMARY: features=$FEAT_STATUS components=$COMP_STATUS themes=$THEME_STATUS suite_gate=$(getprop sys.coloros_native_suite 2>/dev/null || echo 0) fluid_gate=$(getprop sys.coloros_fluid_fix 2>/dev/null || echo 0) ns_warn=$NS_WARN"
 if [ "$FEAT_STATUS" = FAILED ] || [ "$COMP_STATUS" = FAILED ] || [ "$THEME_STATUS" = FAILED ]; then
   echo 'One or more active parts failed. Check the messages above before soft rebooting.'
   exit 1
@@ -720,6 +937,131 @@ def ignore_runtime_files(_directory: str, names: list[str]) -> set[str]:
 
 def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def parse_apk_manifest_fields(apk_path: Path) -> dict:
+    with zipfile.ZipFile(apk_path) as zf:
+        data = zf.read('AndroidManifest.xml')
+    pos = 8
+    strings: list[str] = []
+    info: dict = {}
+    while pos + 8 <= len(data):
+        ctype, _hdr_sz, csz = struct.unpack_from('<HHI', data, pos)
+        if ctype == 0x0001:
+            scnt, _style_cnt, flags, str_start, _style_start = struct.unpack_from('<IIIII', data, pos + 8)
+            is_utf8 = bool(flags & (1 << 8))
+            offsets = struct.unpack_from(f'<{scnt}I', data, pos + 28)
+            base = pos + str_start
+            for off in offsets:
+                p = base + off
+                if is_utf8:
+                    b = data[p]; p += 1
+                    if b & 0x80:
+                        p += 1
+                    b = data[p]; p += 1
+                    if b & 0x80:
+                        slen = ((b & 0x7f) << 8) | data[p]; p += 1
+                    else:
+                        slen = b
+                    strings.append(data[p:p + slen].decode('utf-8', 'replace'))
+                else:
+                    slen = struct.unpack_from('<H', data, p)[0]; p += 2
+                    strings.append(data[p:p + slen * 2].decode('utf-16le', 'replace'))
+        elif ctype == 0x0102:
+            _ns, name_idx = struct.unpack_from('<ii', data, pos + 16)
+            attr_start, attr_size, attr_cnt = struct.unpack_from('<HHH', data, pos + 24)
+            tag = strings[name_idx] if 0 <= name_idx < len(strings) else ''
+            if tag in ('manifest', 'uses-sdk'):
+                ap = pos + 16 + attr_start
+                for _ in range(attr_cnt):
+                    _ans, aname, _araw, _asz, _ares, atype, adata = struct.unpack_from('<iiiHBBI', data, ap)
+                    ap += attr_size
+                    k = strings[aname] if 0 <= aname < len(strings) else ''
+                    if atype == 0x03 and 0 <= adata < len(strings):
+                        v = strings[adata]
+                    elif atype in (0x10, 0x11):
+                        v = adata
+                    else:
+                        continue
+                    if tag == 'manifest' and k in ('package', 'versionCode', 'versionName'):
+                        info[k] = v
+                    elif tag == 'uses-sdk' and k in ('minSdkVersion', 'targetSdkVersion'):
+                        info[k] = v
+        pos += csz if csz > 0 else 8
+    return info
+
+
+def extract_v3_signer_cert_sha256(apk_path: Path) -> list[str]:
+    blob = apk_path.read_bytes()
+    eocd = blob.rfind(b'PK\x05\x06')
+    if eocd < 0 or eocd + 22 > len(blob):
+        raise RuntimeError(f'Invalid ZIP EOCD in {apk_path}')
+    cd_offset = struct.unpack_from('<I', blob, eocd + 16)[0]
+    if cd_offset < 32 or blob[cd_offset - 16:cd_offset] != b'APK Sig Block 42':
+        raise RuntimeError(f'Missing APK Signing Block v3 in {apk_path}')
+    block_size_footer = struct.unpack_from('<Q', blob, cd_offset - 24)[0]
+    block_start = cd_offset - block_size_footer - 8
+    if block_start < 0:
+        raise RuntimeError(f'Corrupt APK Signing Block size in {apk_path}')
+    block_size_header = struct.unpack_from('<Q', blob, block_start)[0]
+    if block_size_header != block_size_footer:
+        raise RuntimeError(f'Mismatched APK Signing Block sizes in {apk_path}')
+    p = block_start + 8
+    end = cd_offset - 24
+    certs: list[str] = []
+    while p + 12 <= end:
+        pair_len = struct.unpack_from('<Q', blob, p)[0]
+        p += 8
+        pair_id = struct.unpack_from('<I', blob, p)[0]
+        val = blob[p + 4:p + pair_len]
+        p += pair_len
+        if pair_id == 0xf05368c0:  # Require APK Signature Scheme v3 specifically
+            signers_len = struct.unpack_from('<I', val, 0)[0]
+            sp = 4
+            s_end = 4 + signers_len
+            while sp + 4 <= s_end:
+                signer_len = struct.unpack_from('<I', val, sp)[0]
+                signer = val[sp + 4:sp + 4 + signer_len]
+                sp += 4 + signer_len
+                sd_len = struct.unpack_from('<I', signer, 0)[0]
+                sd = signer[4:4 + sd_len]
+                digests_len = struct.unpack_from('<I', sd, 0)[0]
+                cp = 4 + digests_len
+                certs_len = struct.unpack_from('<I', sd, cp)[0]
+                cp += 4
+                c_end = cp + certs_len
+                if cp + 4 <= c_end:
+                    c0_len = struct.unpack_from('<I', sd, cp)[0]
+                    c0 = sd[cp + 4:cp + 4 + c0_len]
+                    certs.append(hashlib.sha256(c0).hexdigest().lower())
+    return certs
+
+
+def verify_hook_apk(
+    apk_path: Path,
+    expected_pkg: str,
+    expected_vcode: int,
+    expected_min_sdk: int,
+    expected_cert_sha256: str | None = None,
+    expected_apk_sha256: str | None = None,
+) -> None:
+    if not apk_path.is_file():
+        raise RuntimeError(f'Missing Hook APK payload: {apk_path}')
+    if expected_apk_sha256 is not None:
+        actual_apk = sha256_file(apk_path)
+        if actual_apk != expected_apk_sha256:
+            raise RuntimeError(f'{apk_path.name}: APK SHA-256 mismatch {actual_apk} != {expected_apk_sha256}')
+    info = parse_apk_manifest_fields(apk_path)
+    if info.get('package') != expected_pkg:
+        raise RuntimeError(f'{apk_path.name}: unexpected package {info.get("package")!r} != {expected_pkg!r}')
+    if info.get('versionCode') != expected_vcode:
+        raise RuntimeError(f'{apk_path.name}: unexpected versionCode {info.get("versionCode")!r} != {expected_vcode!r}')
+    if info.get('minSdkVersion') != expected_min_sdk:
+        raise RuntimeError(f'{apk_path.name}: unexpected minSdkVersion {info.get("minSdkVersion")!r} != {expected_min_sdk!r}')
+    if expected_cert_sha256 is not None:
+        certs = extract_v3_signer_cert_sha256(apk_path)
+        if not certs or any(c != expected_cert_sha256 for c in certs):
+            raise RuntimeError(f'{apk_path.name}: v3 signer cert mismatch {certs} != {expected_cert_sha256}')
 
 
 def verify_component_manifests(comp_dir: Path) -> None:
@@ -802,10 +1144,25 @@ def check_stage_tree(root: Path, require_binaries: bool) -> list[Path]:
             if b'\r' in f.read_bytes():
                 raise RuntimeError(f'CRLF detected in runtime text file: {rel}')
     if require_binaries:
-        expected = {'payload/native-repairs.apk', 'parts/themes/theme-helper.dex', 'parts/themes/payloads.sha256', 'soft-reboot-apply.sh'}
+        expected = {
+            'payload/native-repairs.apk',
+            'payload/fluid-cloud-fix.apk',
+            'parts/themes/theme-helper.dex',
+            'parts/themes/payloads.sha256',
+            'soft-reboot-apply.sh',
+        }
         missing = sorted(expected - set(rels))
         if missing:
             raise RuntimeError(f'Missing required binary/manifest inputs: {", ".join(missing)}')
+        verify_hook_apk(root / 'payload/native-repairs.apk', 'cn.local.plt120.recentsfix', 4, 35)
+        verify_hook_apk(
+            root / 'payload/fluid-cloud-fix.apk',
+            'cn.local.coloros.fluidcloudfix',
+            1,
+            35,
+            EXPECTED_FLUID_CERT_SHA256,
+            EXPECTED_FLUID_APK_SHA256,
+        )
         verify_component_manifests(root / 'parts/components')
         verify_theme_manifest(root / 'parts/themes')
     return files
@@ -834,6 +1191,7 @@ def build_suite(
     src_dir: Path = SRC,
     out_dir: Path = OUT,
     repair_apk: Path = ROOT / 'outputs/hooks/ColorOS_RecentsRepair_0.4.apk',
+    fluid_apk: Path = ROOT / 'outputs/hooks/ColorOS_FluidCloudFix_1.0.apk',
 ) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     stage_dir = out_dir / '_staging_suite'
@@ -846,8 +1204,11 @@ def build_suite(
         shutil.copy2(src_dir / 'patch_features.awk', stage_dir / 'parts/features/patch_features.awk')
         if not repair_apk.is_file():
             raise FileNotFoundError(f'Repair APK not found: {repair_apk}')
+        if not fluid_apk.is_file():
+            raise FileNotFoundError(f'Fluid Cloud Fix APK not found: {fluid_apk}')
         (stage_dir / 'payload').mkdir(exist_ok=True)
         shutil.copy2(repair_apk, stage_dir / 'payload/native-repairs.apk')
+        shutil.copy2(fluid_apk, stage_dir / 'payload/fluid-cloud-fix.apk')
         for rel, text in TOP_FILES.items():
             write_lf(stage_dir / rel, text)
         shutil.copy2(ROOT / 'docs/模块说明.txt', stage_dir / 'README.txt')
@@ -865,7 +1226,7 @@ def build_suite(
         with zipfile.ZipFile(artifact, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
             for f in all_files:
                 rel = f.relative_to(stage_dir).as_posix()
-                info = zipfile.ZipInfo(rel, (2026, 12, 9, 0, 0, 0))
+                info = zipfile.ZipInfo(rel, (2026, 12, 11, 0, 0, 0))
                 info.compress_type = zipfile.ZIP_DEFLATED
                 info.external_attr = (0o100755 if f.suffix == '.sh' else 0o100644) << 16
                 z.writestr(info, f.read_bytes())
@@ -888,6 +1249,10 @@ def build_suite(
             'sha256': digest,
             'files': len(all_files),
             'bundled_frameworks': [],
+            'hook_apks': [
+                {'file': 'payload/native-repairs.apk', 'sha256': sha256_file(repair_apk)},
+                {'file': 'payload/fluid-cloud-fix.apk', 'sha256': sha256_file(fluid_apk), 'cert_sha256': EXPECTED_FLUID_CERT_SHA256},
+            ],
         }
         write_lf(out_dir / 'build-report.json', json.dumps(report, ensure_ascii=False, indent=2) + '\n')
         return report

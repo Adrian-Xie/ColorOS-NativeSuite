@@ -1,6 +1,6 @@
 id=plt120_selective_features
-name=ColorOS 原生功能整合补全（V3 正式版）
-version=3.0
-versionCode=30000
+name=ColorOS 原生功能整合补全（V4.0 beta）
+version=4.0-beta
+versionCode=40000
 author=Local customization; OEM APKs from user-supplied extension
-description=原厂流体云配套、堆叠后台、桌面卡片、主题资源与堆叠稳定修复。面向 ColorOS 15+，支持 KSU 开机挂载，临时 Root 可直接点模块 Action 按钮自动热挂载并软重启生效。不再内置 Zygisk/LSPosed，需自备兼容框架并手动在 LSPosed 勾选系统桌面。
+description=【V4.0 beta 测试版】原厂流体云配套、堆叠后台、桌面卡片、主题资源、堆叠稳定修复，新增 UMS/Metis 双作用域流体云增强修复模块（定向解除低配流体云限制，不波及系统全局负载）。面向 ColorOS 15+，支持 KSU 永久 Root 与临时 Root Action 自动热挂载；如遇异常请回退至 v3.0 正式版。

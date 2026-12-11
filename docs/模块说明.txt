@@ -1,11 +1,16 @@
-ColorOS NativeSuite 3.0 正式版
-安装文件：ColorOS_NativeSuite_3.0.zip
-功能：原厂流体云配套、堆叠后台、桌面卡片、部分原厂灵感主题资源及桌面堆叠稳定修复。
-适用：面向 ColorOS 15+（15 / 16 均有反馈可用），无固定机型与版本上限；不满足 4KB 页等组件条件时自动跳过组件并保留其余功能。
-V3 重磅升级：同包支持临时 Root + 软重启免终端使用——在管理器点击本模块「操作 / Action」按钮即可自动切入 PID 1 全局命名空间完成热挂载，软重启后再点 Action 自动验收（冷重启自动还原，不写只读分区）。
-框架要求：本版本不再内置 Zygisk / LSPosed，也不再自动改写 LSPosed 数据库；未检测到已启用的 LSPosed 会直接终止安装。
+ColorOS NativeSuite V4.0 beta（测试版）
+安装文件：ColorOS_NativeSuite_4.0-beta.zip
+重要提醒：本版本为 V4.0 beta 测试版，如果用不了请回退到 v3.0 正式版！
+功能：原厂流体云配套、堆叠后台、桌面卡片、部分原厂灵感主题资源、桌面堆叠稳定修复，以及新增的「ColorOS 流体云增强修复」双作用域 LSPosed 模块。
+V4.0 beta 新增重点：
+- 定向解除「智慧建议服务（com.oplus.pantanal.ums）」与「智慧决策服务（com.oplus.metis）」内部的低配档位（LIGHT）限制，补全被低配版隐藏的第三方外卖/打车流体云入口与情景开关，同时不触碰系统全局动画、模糊或高负载特性；
+- 补充清理 XML 中的精简流体云/卡片禁用开关，并修复临时 Root 跨版本升级时的 XML 规则哈希迁移校验；
+- 流体云修复 Hook 增加独立门控（sys.coloros_fluid_fix），回退到 v3.0 后自动停用，不残留误触发。
+适用：面向 ColorOS 15+（Android 15+），不锁固定机型与版本上限；支持永久 Root 开机挂载与临时 Root 点 Action 免终端自动热挂载。
+框架要求：不再内置 Zygisk / LSPosed；未检测到已启用的 LSPosed 会直接终止安装。
 使用方式：
-- 永久 Root（KernelSU / KernelSU Next）：先自备并启用 Zygisk + LSPosed，刷入本包并重启；在 LSPosed 手动启用“ColorOS 堆叠稳定修复”并仅勾选 com.android.launcher 再重启。
-- 临时 Root + 软重启：刷入后点管理器中本模块的「操作 / Action」按钮自动挂载（首次若未显示按钮先软重启一次就位），看到提示后再软重启，回来再点 Action 自动验收。
-特性说明：无外部元模块依赖，按本机 XML 增量修改，不永久写入只读系统分区；停用并重启可回退，卸载会尝试移除修复 APK（如残留请手动卸载），用户框架保留。
-外卖/打车等流体云场景、账号与权限由原厂服务决定，不保证全部场景可用。
+- 永久 Root（KernelSU / KernelSU Next）：先自备并启用 Zygisk + LSPosed，刷入本包并重启；在 LSPosed 手动启用以下两个模块后再重启：
+  1) ColorOS 堆叠稳定修复 -> 仅勾选 com.android.launcher
+  2) ColorOS 流体云增强修复 -> 勾选 com.oplus.pantanal.ums（智慧建议服务）+ com.oplus.metis（智慧决策服务）
+- 临时 Root + 软重启：刷入后点管理器中本模块的「操作 / Action」按钮自动热挂载，软重启后再点 Action 自动验收，并在 LSPosed 确认勾选上述两个模块。
+回退方式：在 LSPosed 停用「ColorOS 流体云增强修复」并卸载该应用，刷回 v3.0 后普通重启即可。

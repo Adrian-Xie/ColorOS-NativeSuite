@@ -23,9 +23,48 @@ run_awk() {
     *) PATCH_ERROR='No usable awk binary found'; return 1 ;;
   esac
 }
+current_awk_hash() {
+  AWK_SUM=$(sha256sum "$MODDIR/patch_features.awk" 2>/dev/null || true)
+  AWK_HASH=${AWK_SUM%% *}
+  [ -n "$AWK_HASH" ] || return 1
+  printf '%s' "$AWK_HASH"
+}
+is_exact_mountpoint() {
+  MP_TARGET=$1
+  [ -r /proc/mounts ] || return 1
+  run_awk -v p="$MP_TARGET" '$2 == p { found=1; exit } END { exit !found }' /proc/mounts
+}
+file_dev_ino() {
+  DI=$(stat -c '%d:%i' "$1" 2>/dev/null || true)
+  if [ -z "$DI" ] && [ "$AWK_MODE" = busybox ]; then
+    DI=$("$AWK_BIN" stat -c '%d:%i' "$1" 2>/dev/null || true)
+  fi
+  [ -n "$DI" ] || return 1
+  printf '%s' "$DI"
+}
+detect_active_feature_mount() {
+  if [ "$(getprop sys.coloros_native_suite 2>/dev/null || echo 0)" = 1 ]; then
+    return 0
+  fi
+  for BASE in /my_product /product /system/product /my_stock /my_region /system_ext /system; do
+    for NAME in com.oplus.app-features.xml com.oplus.oplus-feature.xml; do
+      TARGET="$BASE/etc/extension/$NAME"
+      [ -f "$TARGET" ] || continue
+      if is_exact_mountpoint "$TARGET"; then
+        return 0
+      fi
+      REAL=$(readlink -f "$TARGET" 2>/dev/null || true)
+      if [ -n "$REAL" ] && [ "$REAL" != "$TARGET" ] && is_exact_mountpoint "$REAL"; then
+        return 0
+      fi
+    done
+  done
+  return 1
+}
 generate_files() {
   PATCH_ERROR=
   [ -n "$AWK_MODE" ] || { PATCH_ERROR='No usable awk binary found'; return 1; }
+  AWK_DIGEST=$(current_awk_hash) || { PATCH_ERROR='Cannot hash patch_features.awk'; return 1; }
   mkdir -p "$MODDIR/generated" || return 1
   : > "$MODDIR/files.tsv.new"
   : > "$MODDIR/skipped.txt.new"
@@ -56,7 +95,9 @@ generate_files() {
         continue
       fi
       mv -f "$DEST.new" "$DEST" || return 1
-      A=$(sha256sum "$TARGET"); B=$(sha256sum "$DEST")
+      A=$(sha256sum "$TARGET" 2>/dev/null) || { PATCH_ERROR="Cannot hash $TARGET"; return 1; }
+      B=$(sha256sum "$DEST" 2>/dev/null) || { PATCH_ERROR="Cannot hash $DEST"; return 1; }
+      [ -n "${A%% *}" ] && [ -n "${B%% *}" ] || { PATCH_ERROR="Empty hash for $REL"; return 1; }
       printf '%s\t%s\t%s\n' "$REL" "${A%% *}" "${B%% *}" >> "$MODDIR/files.tsv.new"
       if [ "$KIND" = app ]; then
         COUNT_APP=$((COUNT_APP+1))
@@ -69,6 +110,8 @@ generate_files() {
     [ -n "$PATCH_ERROR" ] || PATCH_ERROR='Required ColorOS feature XML files were not found'
     return 1
   fi
-  mv -f "$MODDIR/files.tsv.new" "$MODDIR/files.tsv"
-  mv -f "$MODDIR/skipped.txt.new" "$MODDIR/skipped.txt"
+  printf '%s\n' "$AWK_DIGEST" > "$MODDIR/awk.sha256.new" || { PATCH_ERROR='Cannot write awk.sha256'; return 1; }
+  mv -f "$MODDIR/files.tsv.new" "$MODDIR/files.tsv" || return 1
+  mv -f "$MODDIR/skipped.txt.new" "$MODDIR/skipped.txt" || return 1
+  mv -f "$MODDIR/awk.sha256.new" "$MODDIR/awk.sha256" || return 1
 }
